@@ -1,11 +1,46 @@
-<div align="center">
+# DSDPlus Monitor Remoto
 
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
+Aplicación web para monitoreo en tiempo real de actividad **DSDPlus** (P25, DMR, NXDN, ProVoice, EDACS), visualización de ocupación de frecuencias, alertas configurables para señales de interés y soporte para nodos remotos.
 
-  <h1>Built with AI Studio</h2>
+## Características principales
 
-  <p>The fastest path from prompt to production with Gemini.</p>
+- **Monitor en Vivo**: Tarjetas de transmisión activa (incluyendo doble timeslot TS1/TS2 en DMR), indicador RX, protocolo, algoritmo de cifrado, Talkgroup, Radio ID, frecuencia y filtro por categoría.
+- **Ocupación y Tráfico**: Gráficos de porcentaje de ocupación por frecuencia (MHz), densidad temporal de llamadas, distribución por protocolo y matriz de canales.
+- **Alertas Configurables**: Reglas por TGID, RID, frecuencia, emergencia, cifrado, NAC/CC o palabra clave con sonido Web Audio y notificaciones de escritorio.
+- **Tema Claro / Oscuro / Sistema**: Selector en la barra superior sincronizado con la preferencia del sistema operativo.
+- **Modo Híbrido (Local + Remoto)**:
+  - **Carpetas locales (File System Access API)**: Lectura y edición directa de `.event`, `DSDPlus.radios`, `DSDPlus.groups`, `DSDPlus.networks`, `DSDPlus.frequencies`, `DSDPlus.P25data` y `DSDPlus.siteLoader` desde Chrome o Edge.
+  - **Nodos remotos (Express + WebSockets)**: Ingesta remota autenticada mediante token `Bearer` con scripts listos para Windows PowerShell y Python.
 
-  <a href="https://aistudio.google.com/apps">Start building</a>
+## Desarrollo local
 
-</div>
+```bash
+npm install
+npm run dev
+```
+
+Abre `http://localhost:3000`.
+
+## Producción (Full-Stack con monitoreo remoto)
+
+```bash
+npm install
+npm run build
+npm start
+```
+
+El servidor escucha en el puerto `3000` (o `PORT`) sirviendo `dist/`, la API `/api/*` y el stream WebSocket `/ws`.
+
+### Despliegue con Docker
+
+```bash
+docker build -t dsdplus-monitor .
+docker run -p 3000:3000 -v dsdplus_data:/app/.data dsdplus-monitor
+```
+
+## Despliegue en GitHub
+
+El repositorio incluye dos flujos en `.github/workflows/`:
+
+1. **`ci.yml`**: Verifica tipos (`npm run lint`) y compilación (`npm run build`) en cada `push` o `pull_request`.
+2. **`pages.yml`**: Compila `dist/` y lo publica en **GitHub Pages** (para habilitarlo: **Settings → Pages → Source: GitHub Actions**). En GitHub Pages la app detecta automáticamente el modo estático sin servidor y mantiene operativas las carpetas locales de DSDPlus, gráficos de ocupación, base de datos y alertas locales.

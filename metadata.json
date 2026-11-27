@@ -1,0 +1,6 @@
+{
+  "name": "DSDPlus Monitor Remoto",
+  "description": "Monitor en tiempo real de actividad DSDPlus, tráfico de frecuencias, gráficos de ocupación, alertas configurables y nodos remotos.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,1239 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  KNOWN_FILES,
+  SYSTEM_COLOR_PALETTE,
+  type AlertMatchType,
+  type AlertRule,
+  type AlertSeverity,
+  type AlertTriggerEvent,
+  type DSDFileData,
+  type DSDSystem,
+  type FilterType,
+  type KnownFileName,
+  type ParsedTransmission,
+  type RemoteNodeInfo,
+} from './types/dsdplus.ts';
+import {
+  buildLineFromFields,
+  detectProtocolFromContext,
+  enrichTransmission,
+  evaluateAlertRule,
+  parseByType,
+  parseChannelActivity,
+} from './utils/dsdParser.ts';
+import {
+  backupFile,
+  discoverEventFiles,
+  getFileStats,
+  loadAllLocalSystemFiles,
+  loadFileIntoSystem,
+  loadLocalSystemsPrefs,
+  pickActiveEventFile,
+  pickLocalDirectory,
+  readEventLogTail,
+  readFileText,
+  refreshFileCache,
+  saveLocalSystemsPrefs,
+  writeFileText,
+} from './utils/fsAccess.ts';
+import { playAlertChime } from './utils/sound.ts';
+import { Sidebar, type NavTab } from './components/Sidebar.tsx';
+import { TopBar, type ThemeMode } from './components/TopBar.tsx';
+import { LiveMonitorView } from './components/LiveMonitorView.tsx';
+import { OccupancyAnalyticsView } from './components/OccupancyAnalyticsView.tsx';
+import { AlertsView } from './components/AlertsView.tsx';
+import { RemoteMonitoringView } from './components/RemoteMonitoringView.tsx';
+import { EventLogView } from './components/EventLogView.tsx';
+import { DatabaseView } from './components/DatabaseView.tsx';
+import {
+  ConnectSystemModal,
+  DiagnosticModal,
+  EntryModal,
+  ManageSystemsModal,
+  type EntryModalContext,
+} from './components/Modals.tsx';
+
+interface ToastItem {
+  id: string;
+  message: string;
+  type: 'success' | 'info' | 'warning' | 'error';
+}
+
+interface BootstrapNodePayload extends RemoteNodeInfo {
+  rawLogLines?: string[];
+  parsedTransmissions?: ParsedTransmission[];
+  files?: Partial<Record<KnownFileName, DSDFileData>>;
+}
+
+const THEME_STORAGE_KEY = 'dsdplus-theme';
+const LOCAL_ALERTS_KEY = 'dsdplus-local-alerts';
+
+function getStoredTheme(): ThemeMode {
+  try {
+    const v = localStorage.getItem(THEME_STORAGE_KEY);
+    if (v === 'light' || v === 'dark' || v === 'system') return v;
+  } catch {
+    // ignore
+  }
+  return 'system';
+}
+
+function getSystemPrefersDark(): boolean {
+  if (typeof window === 'undefined' || !window.matchMedia) return true;
+  return window.matchMedia('(prefers-color-scheme: dark)').matches;
+}
+
+function createLocalSystem(
+  handle: FileSystemDirectoryHandle,
+  name: string,
+  color: string,
+  id?: string,
+  eventMode = '__auto__'
+): DSDSystem {
+  return {
+    id: id || `local_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+    name,
+    color,
+    source: 'local',
+    dirHandle: handle,
+    fileCache: {},
+    resolvedNames: {},
+    eventFiles: [],
+    activeEventFile: null,
+    eventMode,
+    fileStats: {},
+    files: {},
+    rawLogLines: [],
+    parsedTransmissions: [],
+    lastRxBySlot: {},
+    lastLiveRawBySlot: {},
+  };
+}
+
+function remoteNodeToSystem(node: BootstrapNodePayload): DSDSystem {
+  const sys: DSDSystem = {
+    id: node.id,
+    name: node.name,
+    color: node.color,
+    source: 'remote',
+    location: node.location,
+    remoteNodeId: node.id,
+    online: node.lastSeenAt !== null && Date.now() - node.lastSeenAt < 60000,
+    lastSeenAt: node.lastSeenAt,
+    totalRemoteEvents: node.totalEvents,
+    fileCache: {},
+    resolvedNames: {},
+    eventFiles: [],
+    activeEventFile: node.sourceFile || 'remote.event',
+    eventMode: '__auto__',
+    fileStats: {},
+    files: node.files || {},
+    rawLogLines: node.rawLogLines || [],
+    parsedTransmissions: node.parsedTransmissions || [],
+    lastRxBySlot: {},
+    lastLiveRawBySlot: {},
+  };
+  const lastTx = sys.parsedTransmissions[sys.parsedTransmissions.length - 1];
+  if (lastTx) {
+    sys.lastLiveRawBySlot[lastTx.slotKey] = lastTx.raw;
+  }
+  return sys;
+}
+
+export default function App() {
+  const [activeTab, setActiveTab] = useState<NavTab>('live');
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  const [themeMode, setThemeMode] = useState<ThemeMode>(getStoredTheme);
+  const [systemPrefersDark, setSystemPrefersDark] = useState<boolean>(getSystemPrefersDark);
+
+  const isDark =
+    themeMode === 'dark' || (themeMode === 'system' && systemPrefersDark);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const onChange = (e: MediaQueryListEvent) => setSystemPrefersDark(e.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', isDark);
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, themeMode);
+    } catch {
+      // ignore
+    }
+  }, [isDark, themeMode]);
+
+  function handleCycleTheme() {
+    setThemeMode((prev) =>
+      prev === 'system' ? 'light' : prev === 'light' ? 'dark' : 'system'
+    );
+  }
+
+  const [systems, setSystems] = useState<DSDSystem[]>([]);
+  const [activeSystemIds, setActiveSystemIds] = useState<Set<string>>(() => new Set());
+  const [remoteNodes, setRemoteNodes] = useState<RemoteNodeInfo[]>([]);
+  const [recentCreatedToken, setRecentCreatedToken] = useState<{
+    nodeId: string;
+    token: string;
+  } | null>(null);
+
+  const [alertRules, setAlertRules] = useState<AlertRule[]>([]);
+  const [alertEvents, setAlertEvents] = useState<AlertTriggerEvent[]>([]);
+
+  const [filterType, setFilterType] = useState<FilterType>('all');
+  const [wsConnected, setWsConnected] = useState(false);
+  const [staticMode, setStaticMode] = useState(false);
+  const [autoRefresh, setAutoRefresh] = useState(true);
+  const [refreshIntervalMs, setRefreshIntervalMs] = useState(2000);
+  const [soundEnabled, setSoundEnabled] = useState(true);
+  const [lastUpdatedAt, setLastUpdatedAt] = useState<number | null>(null);
+
+  const [connectOpen, setConnectOpen] = useState(false);
+  const [manageOpen, setManageOpen] = useState(false);
+  const [diagOpen, setDiagOpen] = useState(false);
+  const [entryModalCtx, setEntryModalCtx] = useState<EntryModalContext | null>(null);
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
+
+  const systemsRef = useRef(systems);
+  systemsRef.current = systems;
+
+  const alertRulesRef = useRef(alertRules);
+  alertRulesRef.current = alertRules;
+
+  const soundEnabledRef = useRef(soundEnabled);
+  soundEnabledRef.current = soundEnabled;
+
+  const activeSystemIdsRef = useRef(activeSystemIds);
+  activeSystemIdsRef.current = activeSystemIds;
+
+  const staticModeRef = useRef(staticMode);
+  staticModeRef.current = staticMode;
+
+  const notify = useCallback(
+    (message: string, type: 'success' | 'info' | 'warning' | 'error' = 'info') => {
+      const id = `t_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+      setToasts((prev) => [...prev.slice(-4), { id, message, type }]);
+      setTimeout(() => {
+        setToasts((prev) => prev.filter((t) => t.id !== id));
+      }, 3600);
+    },
+    []
+  );
+
+  const triggerAlertNotification = useCallback(
+    (alertEv: AlertTriggerEvent) => {
+      const matchedRule = alertRulesRef.current.find((r) => r.id === alertEv.ruleId);
+      if (soundEnabledRef.current && (!matchedRule || matchedRule.sound)) {
+        playAlertChime(alertEv.severity);
+      }
+      notify(`Alerta: ${alertEv.ruleName} · ${alertEv.matchSummary}`, 'warning');
+      if (
+        matchedRule?.desktopNotify &&
+        typeof Notification !== 'undefined' &&
+        Notification.permission === 'granted'
+      ) {
+        try {
+          new Notification(`DSDPlus Alerta: ${alertEv.ruleName}`, {
+            body: `${alertEv.systemName} · ${alertEv.matchSummary}`,
+          });
+        } catch {
+          // Ignore Notification errors
+        }
+      }
+    },
+    [notify]
+  );
+
+  const evaluateLocalNewLines = useCallback(
+    async (sys: DSDSystem, newLines: string[]) => {
+      if (!newLines.length || !alertRulesRef.current.length) return;
+      const ctxProto = detectProtocolFromContext(sys.rawLogLines, sys.activeEventFile);
+      for (const line of newLines) {
+        const parsed = parseChannelActivity(line);
+        const enriched = enrichTransmission(parsed, sys.files, ctxProto);
+        for (const rule of alertRulesRef.current) {
+          const matchSummary = evaluateAlertRule(rule, enriched, sys.id);
+          if (matchSummary) {
+            const alertEv: AlertTriggerEvent = {
+              id: `al_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+              ruleId: rule.id,
+              ruleName: rule.name,
+              severity: rule.severity,
+              systemId: sys.id,
+              systemName: sys.name,
+              systemColor: sys.color,
+              matchSummary,
+              transmission: enriched,
+              triggeredAt: Date.now(),
+              acknowledged: false,
+            };
+            triggerAlertNotification(alertEv);
+            if (staticModeRef.current) {
+              setAlertEvents((prev) => [alertEv, ...prev].slice(0, 250));
+              setAlertRules((prev) =>
+                prev.map((r) =>
+                  r.id === rule.id
+                    ? { ...r, hitCount: r.hitCount + 1, lastTriggeredAt: alertEv.triggeredAt }
+                    : r
+                )
+              );
+            } else {
+              fetch('./api/alert-events', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ alert: alertEv }),
+              }).catch(() => {});
+            }
+          }
+        }
+      }
+    },
+    [triggerAlertNotification]
+  );
+
+  // Persist local alert rules when running in static mode (e.g. GitHub Pages)
+  useEffect(() => {
+    if (!staticMode) return;
+    try {
+      localStorage.setItem(LOCAL_ALERTS_KEY, JSON.stringify(alertRules));
+    } catch {
+      // ignore
+    }
+  }, [alertRules, staticMode]);
+
+  // Initial bootstrap: remote nodes + alert rules (with static GitHub Pages fallback)
+  useEffect(() => {
+    let cancelled = false;
+
+    async function init() {
+      let backendAvailable = false;
+      let bootNodes: BootstrapNodePayload[] = [];
+      let bootRules: AlertRule[] = [];
+      let bootEvents: AlertTriggerEvent[] = [];
+
+      try {
+        const res = await fetch('./api/bootstrap');
+        const contentType = res.headers.get('content-type') || '';
+        if (res.ok && contentType.includes('application/json')) {
+          const bootRes = (await res.json()) as {
+            nodes?: BootstrapNodePayload[];
+            alertRules?: AlertRule[];
+            alertEvents?: AlertTriggerEvent[];
+          };
+          backendAvailable = true;
+          bootNodes = Array.isArray(bootRes.nodes) ? bootRes.nodes : [];
+          bootRules = Array.isArray(bootRes.alertRules) ? bootRes.alertRules : [];
+          bootEvents = Array.isArray(bootRes.alertEvents) ? bootRes.alertEvents : [];
+        }
+      } catch {
+        backendAvailable = false;
+      }
+
+      const localPrefs = await loadLocalSystemsPrefs();
+      if (cancelled) return;
+
+      if (!backendAvailable) {
+        setStaticMode(true);
+        try {
+          const stored = localStorage.getItem(LOCAL_ALERTS_KEY);
+          if (stored) {
+            bootRules = JSON.parse(stored) as AlertRule[];
+          } else {
+            bootRules = [
+              {
+                id: 'rule_emerg_local',
+                name: 'Detección de Emergencias',
+                matchType: 'emergency',
+                pattern: '',
+                systemId: '__all__',
+                severity: 'critical',
+                enabled: true,
+                sound: true,
+                desktopNotify: false,
+                hitCount: 0,
+                lastTriggeredAt: null,
+                createdAt: Date.now(),
+              },
+            ];
+          }
+        } catch {
+          bootRules = [];
+        }
+      }
+
+      setRemoteNodes(bootNodes);
+      setAlertRules(bootRules);
+      setAlertEvents(bootEvents);
+
+      const remoteSystems = bootNodes.map(remoteNodeToSystem);
+      const restoredLocals: DSDSystem[] = [];
+      const initialActive = new Set<string>(remoteSystems.map((s) => s.id));
+
+      for (const pref of localPrefs) {
+        const sys = createLocalSystem(
+          pref.handle,
+          pref.name,
+          pref.color,
+          pref.id,
+          pref.eventMode
+        );
+        await refreshFileCache(sys);
+        await discoverEventFiles(sys);
+        pickActiveEventFile(sys);
+        await loadAllLocalSystemFiles(sys);
+        restoredLocals.push(sys);
+        if (pref.active !== false) initialActive.add(sys.id);
+      }
+
+      if (cancelled) return;
+      setSystems([...restoredLocals, ...remoteSystems]);
+      setActiveSystemIds(initialActive);
+      setLastUpdatedAt(Date.now());
+    }
+
+    init();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // WebSocket real-time stream (only when backend server is active)
+  useEffect(() => {
+    if (staticMode) return;
+    let ws: WebSocket | null = null;
+    let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+    let closedByUnmount = false;
+
+    function connect() {
+      if (closedByUnmount || staticModeRef.current) return;
+      const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      ws = new WebSocket(`${proto}//${window.location.host}/ws`);
+
+      ws.onopen = () => {
+        setWsConnected(true);
+      };
+
+      ws.onclose = () => {
+        setWsConnected(false);
+        if (!closedByUnmount && !staticModeRef.current) {
+          reconnectTimer = setTimeout(connect, 2500);
+        }
+      };
+
+      ws.onerror = () => {
+        ws?.close();
+      };
+
+      ws.onmessage = (evt) => {
+        try {
+          const msg = JSON.parse(String(evt.data));
+          if (msg.type === 'node:created' && msg.node) {
+            const node = msg.node as BootstrapNodePayload;
+            setRemoteNodes((prev) =>
+              prev.some((n) => n.id === node.id) ? prev : [...prev, node]
+            );
+            setSystems((prev) => {
+              if (prev.some((s) => s.id === node.id)) return prev;
+              return [...prev, remoteNodeToSystem(node)];
+            });
+            setActiveSystemIds((prev) => {
+              const next = new Set(prev);
+              next.add(node.id);
+              return next;
+            });
+          } else if (msg.type === 'node:updated' && msg.node) {
+            const node = msg.node as BootstrapNodePayload;
+            setRemoteNodes((prev) =>
+              prev.map((n) => (n.id === node.id ? { ...n, ...node } : n))
+            );
+            setSystems((prev) =>
+              prev.map((s) =>
+                s.id === node.id
+                  ? { ...s, name: node.name, color: node.color, location: node.location }
+                  : s
+              )
+            );
+          } else if (msg.type === 'node:deleted' && msg.nodeId) {
+            setRemoteNodes((prev) => prev.filter((n) => n.id !== msg.nodeId));
+            setSystems((prev) => prev.filter((s) => s.id !== msg.nodeId));
+            setActiveSystemIds((prev) => {
+              const next = new Set(prev);
+              next.delete(msg.nodeId);
+              return next;
+            });
+          } else if (msg.type === 'ingest:events' && msg.nodeId) {
+            const now = Date.now();
+            const rawLines: string[] = Array.isArray(msg.rawLines) ? msg.rawLines : [];
+            const incomingTx: ParsedTransmission[] = Array.isArray(msg.transmissions)
+              ? msg.transmissions
+              : [];
+
+            setRemoteNodes((prev) =>
+              prev.map((n) =>
+                n.id === msg.nodeId
+                  ? {
+                      ...n,
+                      lastSeenAt: msg.lastSeenAt || now,
+                      totalEvents: msg.totalEvents ?? n.totalEvents,
+                      activeFrequency: msg.activeFrequency || n.activeFrequency,
+                      sourceFile: msg.sourceFile || n.sourceFile,
+                    }
+                  : n
+              )
+            );
+
+            setSystems((prev) =>
+              prev.map((s) => {
+                if (s.id !== msg.nodeId) return s;
+                const nextRaw = [...s.rawLogLines, ...rawLines].slice(-1500);
+                const nextTx = [...s.parsedTransmissions, ...incomingTx].slice(-1500);
+                const nextRx = { ...s.lastRxBySlot };
+                const nextLastRaw = { ...s.lastLiveRawBySlot };
+                for (const t of incomingTx) {
+                  nextRx[t.slotKey] = now;
+                  nextLastRaw[t.slotKey] = t.raw;
+                }
+                return {
+                  ...s,
+                  online: true,
+                  lastSeenAt: msg.lastSeenAt || now,
+                  totalRemoteEvents: msg.totalEvents ?? s.totalRemoteEvents,
+                  activeEventFile: msg.sourceFile || s.activeEventFile,
+                  files: msg.files || s.files,
+                  rawLogLines: nextRaw,
+                  parsedTransmissions: nextTx,
+                  lastRxBySlot: nextRx,
+                  lastLiveRawBySlot: nextLastRaw,
+                };
+              })
+            );
+            setLastUpdatedAt(now);
+          } else if (msg.type === 'alert:triggered' && msg.alert) {
+            const alertEv = msg.alert as AlertTriggerEvent;
+            setAlertEvents((prev) => {
+              if (prev.some((a) => a.id === alertEv.id)) return prev;
+              return [alertEv, ...prev].slice(0, 250);
+            });
+            setAlertRules((prev) =>
+              prev.map((r) =>
+                r.id === alertEv.ruleId
+                  ? { ...r, hitCount: r.hitCount + 1, lastTriggeredAt: alertEv.triggeredAt }
+                  : r
+              )
+            );
+            triggerAlertNotification(alertEv);
+          } else if (msg.type === 'alertRule:updated' && Array.isArray(msg.rules)) {
+            setAlertRules(msg.rules);
+          } else if (msg.type === 'alertEvent:ack' && msg.id) {
+            setAlertEvents((prev) =>
+              prev.map((a) => (a.id === msg.id ? { ...a, acknowledged: true } : a))
+            );
+          } else if (msg.type === 'alertEvent:ackAll') {
+            setAlertEvents((prev) => prev.map((a) => ({ ...a, acknowledged: true })));
+          } else if (msg.type === 'alertEvent:cleared') {
+            setAlertEvents([]);
+          }
+        } catch {
+          // Ignore malformed WS frames
+        }
+      };
+    }
+
+    connect();
+
+    return () => {
+      closedByUnmount = true;
+      if (reconnectTimer) clearTimeout(reconnectTimer);
+      ws?.close();
+    };
+  }, [staticMode, triggerAlertNotification]);
+
+  // Poll local File System Access folders
+  const pollLocalFolders = useCallback(async () => {
+    const locals = systemsRef.current.filter(
+      (s) => s.source === 'local' && activeSystemIdsRef.current.has(s.id)
+    );
+    if (!locals.length) return;
+
+    let anyUpdated = false;
+    const updatedMap = new Map<string, DSDSystem>();
+
+    for (const sys of locals) {
+      const clone: DSDSystem = {
+        ...sys,
+        files: { ...sys.files },
+        fileStats: { ...sys.fileStats },
+        lastRxBySlot: { ...sys.lastRxBySlot },
+        lastLiveRawBySlot: { ...sys.lastLiveRawBySlot },
+      };
+
+      await discoverEventFiles(clone);
+      if (clone.eventMode === '__auto__') {
+        pickActiveEventFile(clone);
+      }
+
+      let changedLog = false;
+      if (clone.activeEventFile) {
+        const stats = await getFileStats(clone, clone.activeEventFile);
+        const prev = clone.fileStats['__event__'];
+        if (
+          !prev ||
+          prev.lastModified !== stats?.lastModified ||
+          prev.size !== stats?.size
+        ) {
+          clone.fileStats['__event__'] = stats;
+          const tail = await readEventLogTail(clone);
+          if (tail !== null) {
+            const newLines = tail.split(/\r?\n/).filter((l) => l.trim()).slice(-1500);
+            const prevLast = clone.rawLogLines[clone.rawLogLines.length - 1];
+            const prevIdx = prevLast ? newLines.lastIndexOf(prevLast) : -1;
+            const deltaLines =
+              prevIdx >= 0
+                ? newLines.slice(prevIdx + 1)
+                : newLines.slice(-Math.min(5, newLines.length));
+
+            clone.rawLogLines = newLines;
+            clone.parsedTransmissions = newLines.map((ln, idx) =>
+              parseChannelActivity(ln, idx)
+            );
+            const now = Date.now();
+            const lastTx =
+              clone.parsedTransmissions[clone.parsedTransmissions.length - 1];
+            if (lastTx && clone.lastLiveRawBySlot[lastTx.slotKey] !== lastTx.raw) {
+              clone.lastLiveRawBySlot[lastTx.slotKey] = lastTx.raw;
+              clone.lastRxBySlot[lastTx.slotKey] = now;
+            }
+            if (deltaLines.length > 0 && sys.rawLogLines.length > 0) {
+              await evaluateLocalNewLines(clone, deltaLines);
+            }
+            changedLog = true;
+          }
+        }
+      }
+
+      let changedConfig = false;
+      for (const fname of KNOWN_FILES) {
+        const stats = await getFileStats(clone, fname);
+        if (!stats) continue;
+        const prev = clone.fileStats[fname];
+        if (
+          !prev ||
+          prev.lastModified !== stats.lastModified ||
+          prev.size !== stats.size
+        ) {
+          clone.fileStats[fname] = stats;
+          if (!clone.files[fname]?.dirty) {
+            await loadFileIntoSystem(clone, fname);
+            changedConfig = true;
+          }
+        }
+      }
+
+      if (changedLog || changedConfig) {
+        updatedMap.set(clone.id, clone);
+        anyUpdated = true;
+      }
+    }
+
+    if (anyUpdated) {
+      setSystems((prev) => prev.map((s) => updatedMap.get(s.id) || s));
+      setLastUpdatedAt(Date.now());
+    }
+  }, [evaluateLocalNewLines]);
+
+  useEffect(() => {
+    if (!autoRefresh) return;
+    const timer = setInterval(pollLocalFolders, refreshIntervalMs);
+    return () => clearInterval(timer);
+  }, [autoRefresh, refreshIntervalMs, pollLocalFolders]);
+
+  async function handleConnectLocal(name: string, color: string) {
+    try {
+      const handle = await pickLocalDirectory();
+      const finalName = name || handle.name;
+      const sys = createLocalSystem(handle, finalName, color);
+      await refreshFileCache(sys);
+      await discoverEventFiles(sys);
+      pickActiveEventFile(sys);
+      await loadAllLocalSystemFiles(sys);
+
+      const nextSystems = [...systemsRef.current, sys];
+      const nextActive = new Set(activeSystemIdsRef.current);
+      nextActive.add(sys.id);
+
+      setSystems(nextSystems);
+      setActiveSystemIds(nextActive);
+      setLastUpdatedAt(Date.now());
+      await saveLocalSystemsPrefs(nextSystems, nextActive);
+
+      if (sys.eventFiles.length === 0) {
+        notify(
+          `${sys.name} conectado. No se encontró archivo .event (activa Output → Event Log en DSDPlus).`,
+          'warning'
+        );
+      } else {
+        notify(`Carpeta local "${sys.name}" conectada`, 'success');
+      }
+    } catch (err) {
+      const e = err as Error;
+      if (e.name !== 'AbortError') {
+        notify(e.message || 'No se pudo conectar la carpeta local', 'error');
+      }
+    }
+  }
+
+  async function handleCreateRemoteNode(input: {
+    name: string;
+    location: string;
+    defaultProtocol: string;
+    color: string;
+  }) {
+    if (staticMode) {
+      notify('Los nodos remotos requieren ejecutar el servidor Node.js', 'warning');
+      return;
+    }
+    const res = await fetch('./api/nodes', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    });
+    if (!res.ok) {
+      const err = (await res.json().catch(() => ({}))) as { error?: string };
+      notify(err.error || 'Error creando nodo remoto', 'error');
+      return;
+    }
+    const data = (await res.json()) as {
+      node: BootstrapNodePayload;
+      ingestToken: string;
+    };
+    setRecentCreatedToken({ nodeId: data.node.id, token: data.ingestToken });
+    setRemoteNodes((prev) =>
+      prev.some((n) => n.id === data.node.id) ? prev : [...prev, data.node]
+    );
+    setSystems((prev) =>
+      prev.some((s) => s.id === data.node.id)
+        ? prev
+        : [...prev, remoteNodeToSystem(data.node)]
+    );
+    setActiveSystemIds((prev) => new Set([...prev, data.node.id]));
+    notify(`Nodo remoto "${data.node.name}" creado`, 'success');
+  }
+
+  async function handleDeleteRemoteNode(nodeId: string) {
+    const res = await fetch(`./api/nodes/${encodeURIComponent(nodeId)}`, {
+      method: 'DELETE',
+    });
+    if (!res.ok) {
+      notify('No se pudo eliminar el nodo remoto', 'error');
+      return;
+    }
+    setRemoteNodes((prev) => prev.filter((n) => n.id !== nodeId));
+    setSystems((prev) => prev.filter((s) => s.id !== nodeId));
+    notify('Nodo remoto eliminado', 'info');
+  }
+
+  async function handleSendTestSignal(
+    nodeId: string,
+    preset: 'mixed' | 'emergency' | 'encrypted'
+  ) {
+    const res = await fetch(`./api/nodes/${encodeURIComponent(nodeId)}/test-signal`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ preset }),
+    });
+    if (!res.ok) {
+      notify('Error enviando señal de prueba', 'error');
+      return;
+    }
+    notify('Señal de prueba inyectada al flujo en tiempo real', 'success');
+  }
+
+  function handleToggleSystem(id: string) {
+    setActiveSystemIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      saveLocalSystemsPrefs(systemsRef.current, next);
+      return next;
+    });
+  }
+
+  async function handleRenameSystem(sysId: string, newName: string) {
+    const target = systems.find((s) => s.id === sysId);
+    if (!target) return;
+    if (target.source === 'remote') {
+      await fetch(`./api/nodes/${encodeURIComponent(sysId)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: newName }),
+      });
+    } else {
+      const next = systems.map((s) => (s.id === sysId ? { ...s, name: newName } : s));
+      setSystems(next);
+      await saveLocalSystemsPrefs(next, activeSystemIds);
+    }
+    notify('Nombre actualizado', 'success');
+  }
+
+  async function handleRemoveSystem(sysId: string) {
+    const target = systems.find((s) => s.id === sysId);
+    if (!target) return;
+    if (target.source === 'remote') {
+      await handleDeleteRemoteNode(sysId);
+      return;
+    }
+    const next = systems.filter((s) => s.id !== sysId);
+    const nextActive = new Set(activeSystemIds);
+    nextActive.delete(sysId);
+    setSystems(next);
+    setActiveSystemIds(nextActive);
+    await saveLocalSystemsPrefs(next, nextActive);
+    notify(`Sistema "${target.name}" desconectado`, 'info');
+  }
+
+  async function handleCreateAlertRule(input: {
+    name: string;
+    matchType: AlertMatchType;
+    pattern: string;
+    systemId: string;
+    severity: AlertSeverity;
+    sound: boolean;
+    desktopNotify: boolean;
+  }) {
+    if (staticMode) {
+      const rule: AlertRule = {
+        id: `rule_${Date.now().toString(36)}`,
+        name: input.name,
+        matchType: input.matchType,
+        pattern: input.pattern,
+        systemId: input.systemId,
+        severity: input.severity,
+        enabled: true,
+        sound: input.sound,
+        desktopNotify: input.desktopNotify,
+        hitCount: 0,
+        lastTriggeredAt: null,
+        createdAt: Date.now(),
+      };
+      setAlertRules((prev) => [rule, ...prev]);
+      notify(`Regla "${rule.name}" activada`, 'success');
+      return;
+    }
+
+    const res = await fetch('./api/alerts', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    });
+    if (!res.ok) {
+      const err = (await res.json().catch(() => ({}))) as { error?: string };
+      notify(err.error || 'Error creando regla', 'error');
+      return;
+    }
+    const data = (await res.json()) as { rule: AlertRule };
+    setAlertRules((prev) =>
+      prev.some((r) => r.id === data.rule.id) ? prev : [data.rule, ...prev]
+    );
+    notify(`Regla "${data.rule.name}" activada`, 'success');
+  }
+
+  async function handleToggleAlertRule(rule: AlertRule, field: 'enabled' | 'sound') {
+    if (staticMode) {
+      setAlertRules((prev) =>
+        prev.map((r) => (r.id === rule.id ? { ...r, [field]: !r[field] } : r))
+      );
+      return;
+    }
+    const res = await fetch(`./api/alerts/${encodeURIComponent(rule.id)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ [field]: !rule[field] }),
+    });
+    if (!res.ok) return;
+    const data = (await res.json()) as { rule: AlertRule };
+    setAlertRules((prev) => prev.map((r) => (r.id === rule.id ? data.rule : r)));
+  }
+
+  async function handleDeleteAlertRule(ruleId: string) {
+    if (staticMode) {
+      setAlertRules((prev) => prev.filter((r) => r.id !== ruleId));
+      notify('Regla eliminada', 'info');
+      return;
+    }
+    const res = await fetch(`./api/alerts/${encodeURIComponent(ruleId)}`, {
+      method: 'DELETE',
+    });
+    if (!res.ok) return;
+    setAlertRules((prev) => prev.filter((r) => r.id !== ruleId));
+    notify('Regla eliminada', 'info');
+  }
+
+  async function handleAckAlert(id: string) {
+    if (!staticMode) {
+      await fetch(`./api/alert-events/${encodeURIComponent(id)}/ack`, { method: 'POST' });
+    }
+    setAlertEvents((prev) =>
+      prev.map((a) => (a.id === id ? { ...a, acknowledged: true } : a))
+    );
+  }
+
+  async function handleAckAllAlerts() {
+    if (!staticMode) {
+      await fetch('./api/alert-events/ack-all', { method: 'POST' });
+    }
+    setAlertEvents((prev) => prev.map((a) => ({ ...a, acknowledged: true })));
+  }
+
+  async function handleClearAlertEvents() {
+    if (!staticMode) {
+      await fetch('./api/alert-events', { method: 'DELETE' });
+    }
+    setAlertEvents([]);
+  }
+
+  function handleSaveEntry(
+    sys: DSDSystem,
+    fileName: KnownFileName,
+    fields: Record<string, string>,
+    editIdx?: number
+  ) {
+    const currentFile = sys.files[fileName] || {
+      lines: [],
+      originalLines: [],
+      lineEnding: '\n' as const,
+      exists: false,
+      dirty: false,
+      parsed: [],
+    };
+    const nextLines = [...currentFile.lines];
+    const lineText = buildLineFromFields(fileName, fields, currentFile);
+    if (typeof editIdx === 'number') {
+      nextLines[editIdx] = lineText;
+    } else {
+      nextLines.push(lineText);
+    }
+    const updatedFile: DSDFileData = {
+      ...currentFile,
+      lines: nextLines,
+      dirty: true,
+      parsed: parseByType(fileName, nextLines),
+    };
+    setSystems((prev) =>
+      prev.map((s) =>
+        s.id === sys.id ? { ...s, files: { ...s.files, [fileName]: updatedFile } } : s
+      )
+    );
+    notify('Entrada actualizada en memoria (pulsa Guardar cambios para escribir a disco)', 'info');
+  }
+
+  function handleDeleteEntry(sys: DSDSystem, fileName: KnownFileName, idx: number) {
+    const fileData = sys.files[fileName];
+    if (!fileData) return;
+    const nextLines = [...fileData.lines];
+    nextLines.splice(idx, 1);
+    const updated: DSDFileData = {
+      ...fileData,
+      lines: nextLines,
+      dirty: true,
+      parsed: parseByType(fileName, nextLines),
+    };
+    setSystems((prev) =>
+      prev.map((s) =>
+        s.id === sys.id ? { ...s, files: { ...s.files, [fileName]: updated } } : s
+      )
+    );
+    notify('Entrada eliminada en memoria', 'info');
+  }
+
+  async function handleSaveFileAll(fileName: KnownFileName) {
+    const dirtyLocals = systems.filter(
+      (s) => s.source === 'local' && activeSystemIds.has(s.id) && s.files[fileName]?.dirty
+    );
+    if (!dirtyLocals.length) return;
+    let savedCount = 0;
+    for (const sys of dirtyLocals) {
+      const data = sys.files[fileName];
+      if (!data) continue;
+      try {
+        await backupFile(sys, fileName);
+        const content =
+          data.lines.join(data.lineEnding) + (data.lines.length ? data.lineEnding : '');
+        await writeFileText(sys, fileName, content);
+        data.originalLines = [...data.lines];
+        data.dirty = false;
+        savedCount++;
+      } catch {
+        notify(`Error guardando ${fileName} en ${sys.name}`, 'error');
+      }
+    }
+    setSystems((prev) => [...prev]);
+    if (savedCount > 0) {
+      notify(`${fileName} guardado en ${savedCount} sistema(s) con backup .bak`, 'success');
+    }
+  }
+
+  async function handleReloadFileAll(fileName: KnownFileName) {
+    const locals = systems.filter(
+      (s) => s.source === 'local' && activeSystemIds.has(s.id)
+    );
+    for (const sys of locals) {
+      await loadFileIntoSystem(sys, fileName);
+    }
+    setSystems((prev) => [...prev]);
+    notify(`${fileName} recargado desde disco`, 'success');
+  }
+
+  async function handleManualRefresh() {
+    await pollLocalFolders();
+    if (!staticMode) {
+      const res = await fetch('./api/bootstrap').catch(() => null);
+      if (res && res.ok) {
+        const data = (await res.json()) as { nodes?: BootstrapNodePayload[] };
+        if (Array.isArray(data.nodes)) {
+          setRemoteNodes(data.nodes);
+          setSystems((prev) => {
+            const locals = prev.filter((s) => s.source === 'local');
+            return [...locals, ...data.nodes!.map(remoteNodeToSystem)];
+          });
+        }
+      }
+    }
+    setLastUpdatedAt(Date.now());
+    notify('Datos actualizados', 'info');
+  }
+
+  async function handleCopyActiveLog() {
+    const first = activeSystems[0];
+    if (!first || !first.rawLogLines.length) {
+      notify('No hay líneas de registro activas para copiar', 'warning');
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(first.rawLogLines.slice(-50).join('\n'));
+      notify(`Copiadas últimas líneas de ${first.name}`, 'success');
+    } catch {
+      notify('No se pudo acceder al portapapeles', 'error');
+    }
+  }
+
+  async function handleChangeSystemEventMode(systemId: string, mode: string) {
+    const target = systems.find((s) => s.id === systemId);
+    if (!target || target.source !== 'local') return;
+    target.eventMode = mode;
+    pickActiveEventFile(target);
+    await loadAllLocalSystemFiles(target);
+    const next = systems.map((s) => (s.id === systemId ? { ...target } : s));
+    setSystems(next);
+    await saveLocalSystemsPrefs(next, activeSystemIds);
+  }
+
+  function handleClearSystemLogs(systemId: string) {
+    setSystems((prev) =>
+      prev.map((s) => {
+        if (systemId !== '__all__' && s.id !== systemId) return s;
+        return { ...s, rawLogLines: [], parsedTransmissions: [] };
+      })
+    );
+    notify('Vista de eventos limpiada', 'info');
+  }
+
+  const activeSystems = useMemo(
+    () => systems.filter((s) => activeSystemIds.has(s.id)),
+    [systems, activeSystemIds]
+  );
+
+  const localSystems = useMemo(
+    () => systems.filter((s) => s.source === 'local'),
+    [systems]
+  );
+
+  const unreadAlertsCount = useMemo(
+    () => alertEvents.filter((a) => !a.acknowledged).length,
+    [alertEvents]
+  );
+
+  return (
+    <div className="min-h-screen bg-slate-50 dark:bg-[#0f172a] text-slate-900 dark:text-[#e2e8f0] flex transition-colors">
+      <Sidebar
+        activeTab={activeTab}
+        onSelectTab={setActiveTab}
+        systems={systems}
+        activeSystemIds={activeSystemIds}
+        onToggleSystem={handleToggleSystem}
+        onOpenConnect={() => setConnectOpen(true)}
+        onOpenManage={() => setManageOpen(true)}
+        unreadAlertsCount={unreadAlertsCount}
+        mobileOpen={mobileMenuOpen}
+        onCloseMobile={() => setMobileMenuOpen(false)}
+      />
+
+      <div className="flex-1 flex flex-col min-w-0">
+        <TopBar
+          activeTab={activeTab}
+          wsConnected={wsConnected}
+          staticMode={staticMode}
+          autoRefresh={autoRefresh}
+          onToggleAutoRefresh={setAutoRefresh}
+          refreshIntervalMs={refreshIntervalMs}
+          onChangeRefreshInterval={setRefreshIntervalMs}
+          soundEnabled={soundEnabled}
+          onToggleSound={() => setSoundEnabled((s) => !s)}
+          themeMode={themeMode}
+          onCycleTheme={handleCycleTheme}
+          lastUpdatedAt={lastUpdatedAt}
+          onManualRefresh={handleManualRefresh}
+          onOpenConnect={() => setConnectOpen(true)}
+          onOpenMobileMenu={() => setMobileMenuOpen(true)}
+        />
+
+        <main className="flex-1 p-4 lg:p-6 max-w-[1600px] w-full mx-auto">
+          {activeTab === 'live' && (
+            <LiveMonitorView
+              systems={systems}
+              activeSystems={activeSystems}
+              filterType={filterType}
+              onChangeFilter={setFilterType}
+              unreadAlertsCount={unreadAlertsCount}
+              isDark={isDark}
+              onOpenConnect={() => setConnectOpen(true)}
+              onOpenDiagnostic={() => setDiagOpen(true)}
+              onCopyActiveLog={handleCopyActiveLog}
+              onGoToAlerts={() => setActiveTab('alerts')}
+            />
+          )}
+
+          {activeTab === 'occupancy' && (
+            <OccupancyAnalyticsView activeSystems={activeSystems} isDark={isDark} />
+          )}
+
+          {activeTab === 'alerts' && (
+            <AlertsView
+              systems={systems}
+              rules={alertRules}
+              alertEvents={alertEvents}
+              onCreateRule={handleCreateAlertRule}
+              onToggleRule={handleToggleAlertRule}
+              onDeleteRule={handleDeleteAlertRule}
+              onAckAlert={handleAckAlert}
+              onAckAllAlerts={handleAckAllAlerts}
+              onClearAlertEvents={handleClearAlertEvents}
+            />
+          )}
+
+          {activeTab === 'remote' && (
+            <RemoteMonitoringView
+              nodes={remoteNodes}
+              staticMode={staticMode}
+              recentCreatedToken={recentCreatedToken}
+              onCreateNode={handleCreateRemoteNode}
+              onDeleteNode={handleDeleteRemoteNode}
+              onSendTestSignal={handleSendTestSignal}
+              onNotify={notify}
+            />
+          )}
+
+          {activeTab === 'events' && (
+            <EventLogView
+              systems={systems}
+              activeSystems={activeSystems}
+              onChangeSystemEventMode={handleChangeSystemEventMode}
+              onReloadLogs={handleManualRefresh}
+              onClearSystemLogs={handleClearSystemLogs}
+            />
+          )}
+
+          {activeTab === 'database' && (
+            <DatabaseView
+              systems={systems}
+              activeSystems={activeSystems}
+              onOpenAddEntry={(fileName) => {
+                const target = localSystems.find((s) => activeSystemIds.has(s.id)) || localSystems[0];
+                if (!target) {
+                  notify('Conecta una carpeta local para editar archivos DSDPlus', 'warning');
+                  return;
+                }
+                setEntryModalCtx({ mode: 'add', fileName, sys: target });
+              }}
+              onOpenEditEntry={(sys, fileName, idx) =>
+                setEntryModalCtx({ mode: 'edit', fileName, sys, editIdx: idx })
+              }
+              onDeleteEntry={handleDeleteEntry}
+              onSaveFileAll={handleSaveFileAll}
+              onReloadFileAll={handleReloadFileAll}
+              onReadRawFile={(sys, fileName) => readFileText(sys, fileName)}
+              onSaveRawFile={async (sys, fileName, content) => {
+                await backupFile(sys, fileName);
+                await writeFileText(sys, fileName, content);
+                if (KNOWN_FILES.includes(fileName as KnownFileName)) {
+                  await loadFileIntoSystem(sys, fileName as KnownFileName);
+                  setSystems((prev) => [...prev]);
+                }
+                notify(`${fileName} guardado en ${sys.name}`, 'success');
+              }}
+              onNotify={notify}
+            />
+          )}
+        </main>
+      </div>
+
+      <ConnectSystemModal
+        open={connectOpen}
+        staticMode={staticMode}
+        defaultColor={SYSTEM_COLOR_PALETTE[systems.length % SYSTEM_COLOR_PALETTE.length]}
+        onClose={() => setConnectOpen(false)}
+        onConnectLocal={handleConnectLocal}
+        onConnectRemote={handleCreateRemoteNode}
+      />
+
+      <ManageSystemsModal
+        open={manageOpen}
+        systems={systems}
+        onClose={() => setManageOpen(false)}
+        onRenameSystem={handleRenameSystem}
+        onRemoveSystem={handleRemoveSystem}
+        onOpenConnect={() => setConnectOpen(true)}
+      />
+
+      <EntryModal
+        key={
+          entryModalCtx
+            ? `${entryModalCtx.mode}-${entryModalCtx.fileName}-${entryModalCtx.editIdx ?? 'new'}`
+            : 'closed'
+        }
+        context={entryModalCtx}
+        localSystems={localSystems}
+        onClose={() => setEntryModalCtx(null)}
+        onSave={handleSaveEntry}
+      />
+
+      <DiagnosticModal
+        open={diagOpen}
+        systems={systems}
+        onClose={() => setDiagOpen(false)}
+      />
+
+      <div className="fixed bottom-4 right-4 z-50 flex flex-col gap-2 pointer-events-none">
+        {toasts.map((t) => (
+          <div
+            key={t.id}
+            className={`px-4 py-2.5 rounded-lg bg-white dark:bg-[#1e293b] border text-xs text-slate-900 dark:text-slate-100 shadow-lg max-w-sm ${
+              t.type === 'success'
+                ? 'border-emerald-400 dark:border-[#4ade80]/60'
+                : t.type === 'warning'
+                ? 'border-amber-400 dark:border-[#fbbf24]/60'
+                : t.type === 'error'
+                ? 'border-red-400 dark:border-[#f87171]/60'
+                : 'border-sky-400 dark:border-[#38bdf8]/60'
+            }`}
+          >
+            {t.message}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}

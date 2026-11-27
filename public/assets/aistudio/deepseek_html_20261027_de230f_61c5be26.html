@@ -1,0 +1,2280 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DSDPlus Dashboard · Master v2.0 Multi-System</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<style>
+:root{--bg:#0f172a;--surface:#1e293b;--surface2:#334155;--text:#e2e8f0;--muted:#94a3b8;--accent:#38bdf8;--accent2:#22d3ee;--border:#475569;--danger:#f87171;--success:#4ade80;--warning:#fbbf24;--purple:#a78bfa;--live:#f43f5e}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:'Segoe UI',system-ui,sans-serif;background:var(--bg);color:var(--text);line-height:1.5;padding:1rem}
+h1{font-size:1.7rem;color:var(--accent);display:flex;align-items:center;flex-wrap:wrap;gap:.5rem}
+.version-badge{display:inline-block;font-size:.6rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;background:linear-gradient(135deg,rgba(56,189,248,.25),rgba(56,189,248,.08));border:1px solid rgba(56,189,248,.5);color:var(--accent);padding:.2rem .55rem;border-radius:4px;box-shadow:0 0 12px rgba(56,189,248,.15)}
+h2{font-size:1.15rem;margin-bottom:.75rem;color:var(--accent2)}
+.app{max-width:1600px;margin:0 auto}
+header{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:1rem;padding-bottom:1rem;border-bottom:1px solid var(--border);margin-bottom:1rem}
+.header-actions{display:flex;gap:.5rem;align-items:center;flex-wrap:wrap}
+button{background:var(--accent);color:#0f172a;border:none;padding:.55rem 1rem;border-radius:6px;font-weight:600;cursor:pointer;font-size:.85rem;transition:all .2s}
+button:hover:not(:disabled){background:var(--accent2)}
+button:disabled{opacity:.5;cursor:not-allowed}
+button.secondary{background:var(--surface2);color:var(--text)}
+button.secondary:hover:not(:disabled){background:var(--border)}
+button.danger{background:var(--danger);color:white}
+button.danger:hover:not(:disabled){background:#ef4444}
+button.tiny{padding:.3rem .7rem;font-size:.75rem}
+
+/* ═══════ SYSTEMS BAR ═══════ */
+.systems-bar{display:flex;flex-wrap:wrap;gap:.4rem;padding:.55rem .7rem;background:var(--surface);border:1px solid var(--border);border-radius:8px;margin-bottom:1rem;align-items:center}
+.systems-bar .sb-label{font-size:.68rem;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;font-weight:800;margin-right:.3rem}
+.sys-chip{display:inline-flex;align-items:center;gap:.45rem;padding:.35rem .8rem;border-radius:999px;font-size:.78rem;font-weight:600;cursor:pointer;border:1.5px solid;background:transparent;transition:all .2s;user-select:none}
+.sys-chip .dot{width:9px;height:9px;border-radius:50%;flex-shrink:0}
+.sys-chip .label-txt{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:140px}
+.sys-chip.inactive{opacity:.35;filter:grayscale(.6)}
+.sys-chip.inactive:hover{opacity:.6}
+.sys-chip .x{opacity:.5;font-size:.85rem;line-height:1;margin-left:.1rem}
+.sys-chip .x:hover{opacity:1;color:var(--danger)}
+.sys-add{background:transparent;border:1.5px dashed var(--border);color:var(--muted);padding:.35rem .8rem;border-radius:999px;font-size:.78rem;font-weight:600;cursor:pointer;transition:all .2s}
+.sys-add:hover{background:rgba(56,189,248,.1);border-color:var(--accent);color:var(--accent)}
+.sys-manage{background:transparent;border:1px solid var(--border);color:var(--muted);padding:.35rem .7rem;border-radius:6px;font-size:.78rem;cursor:pointer}
+.sys-manage:hover{background:var(--surface2);color:var(--text)}
+
+.banner{background:rgba(251,191,36,.1);border:1px solid var(--warning);border-radius:8px;padding:.75rem 1rem;margin-bottom:1rem;display:flex;justify-content:space-between;align-items:center;gap:1rem}
+.banner.error{background:rgba(248,113,113,.1);border-color:var(--danger)}
+.banner .msg{font-size:.85rem}
+.banner button{background:transparent;color:var(--text);padding:.25rem .5rem}
+.folder-path{font-size:.8rem;color:var(--muted);word-break:break-all}
+.status-badge{display:inline-flex;align-items:center;gap:.4rem;padding:.3rem .8rem;border-radius:999px;font-size:.75rem;font-weight:600}
+.status-badge.connected{background:rgba(74,222,128,.15);color:var(--success)}
+.status-badge.readonly{background:rgba(251,191,36,.15);color:var(--warning)}
+.status-badge.disconnected{background:rgba(248,113,113,.15);color:var(--danger)}
+.watch-toggle{display:inline-flex;align-items:center;gap:.35rem;font-size:.8rem;color:var(--muted);background:var(--surface2);padding:.45rem .7rem;border-radius:6px;cursor:pointer;user-select:none}
+.watch-toggle input{accent-color:var(--accent);cursor:pointer}
+.watch-toggle input:checked+span{color:var(--success);font-weight:600}
+.last-update{font-size:.72rem;color:var(--muted);font-family:monospace;min-width:110px}
+select{background:var(--surface2);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:.4rem .6rem;font-size:.82rem}
+select.event-selector{background:rgba(56,189,248,.1);border-color:var(--accent);color:var(--accent);font-weight:600;max-width:260px}
+.rt-indicator{display:inline-flex;align-items:center;gap:.35rem;padding:.35rem .75rem;border-radius:999px;background:rgba(74,222,128,.15);border:1px solid rgba(74,222,128,.5);font-size:.68rem;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--success);box-shadow:0 0 12px rgba(74,222,128,.25);animation:pulseRed 1.4s infinite}
+.rt-indicator.observer{background:rgba(56,189,248,.15);border-color:rgba(56,189,248,.5);color:var(--accent);box-shadow:0 0 12px rgba(56,189,248,.25)}
+
+.tabs{display:flex;flex-wrap:wrap;gap:.15rem;margin-bottom:1rem;border-bottom:1px solid var(--border)}
+.tab-btn{background:transparent;color:var(--muted);border:none;padding:.55rem 1rem;cursor:pointer;font-weight:500;border-bottom:2px solid transparent;font-size:.85rem;transition:all .2s}
+.tab-btn.active{color:var(--accent);border-bottom-color:var(--accent)}
+.tab-panel{display:none}
+.tab-panel.active{display:block}
+
+/* ═══════ LIVE WIDGETS MULTI ═══════ */
+.live-widgets-container{display:grid;grid-template-columns:1fr;gap:.85rem;margin-bottom:.5rem}
+.live-widgets-container.multi{grid-template-columns:1fr 1fr}
+@media(max-width:1000px){.live-widgets-container.multi{grid-template-columns:1fr}}
+.live-widget{background:linear-gradient(135deg,#0b1220 0%,#1e293b 50%,#0b1220 100%);border:2px solid var(--accent);border-radius:14px;padding:1.1rem 1.35rem;position:relative;overflow:hidden;box-shadow:0 4px 24px rgba(56,189,248,.08);transition:all .3s}
+.live-widget::before{content:"";position:absolute;inset:0;background:radial-gradient(circle at top right,rgba(56,189,248,.08),transparent 60%);pointer-events:none}
+.live-widget.pulse{animation:liveFlash 1.3s ease-out}
+@keyframes liveFlash{0%{box-shadow:0 0 0 0 rgba(56,189,248,.8),0 4px 24px rgba(56,189,248,.15);border-color:var(--success)}40%{box-shadow:0 0 40px 6px rgba(56,189,248,.5),0 4px 24px rgba(56,189,248,.25);border-color:var(--accent2)}100%{box-shadow:0 0 0 0 rgba(56,189,248,0),0 4px 24px rgba(56,189,248,.08);border-color:var(--accent)}}
+.live-header{display:flex;align-items:center;flex-wrap:wrap;gap:.55rem;margin-bottom:.85rem;position:relative;z-index:1}
+.live-badge{display:inline-flex;align-items:center;gap:.5rem;background:var(--live);color:white;padding:.35rem .9rem;border-radius:999px;font-weight:700;font-size:.72rem;letter-spacing:.08em;text-transform:uppercase;box-shadow:0 0 12px rgba(244,63,94,.5)}
+.live-dot-red{display:inline-block;width:8px;height:8px;border-radius:50%;background:white;animation:pulseRed 1.4s infinite}
+@keyframes pulseRed{0%{opacity:1;transform:scale(1)}50%{opacity:.4;transform:scale(.7)}100%{opacity:1;transform:scale(1)}}
+.live-time{font-family:'Cascadia Code',monospace;font-size:.82rem;color:var(--accent2);font-weight:600}
+.sys-tag{display:inline-flex;align-items:center;gap:.35rem;padding:.28rem .7rem;border-radius:6px;font-size:.68rem;font-weight:800;letter-spacing:.05em;text-transform:uppercase}
+.sys-tag .dot{width:7px;height:7px;border-radius:50%}
+.rx-indicator{display:inline-flex;align-items:center;gap:.5rem;padding:.35rem .75rem;border-radius:999px;background:rgba(15,23,42,.85);border:1px solid var(--border);font-size:.65rem;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);transition:all .3s}
+.rx-indicator .rx-led{width:13px;height:13px;border-radius:50%;background:#374151;transition:all .3s}
+.rx-indicator.receiving{border-color:var(--success);color:var(--success);background:rgba(74,222,128,.1)}
+.rx-indicator.receiving .rx-led{background:var(--success);box-shadow:0 0 12px rgba(74,222,128,.9),0 0 0 3px rgba(74,222,128,.3);animation:rxPulse .7s ease-in-out infinite}
+@keyframes rxPulse{0%,100%{transform:scale(1);box-shadow:0 0 12px rgba(74,222,128,.9),0 0 0 3px rgba(74,222,128,.3)}50%{transform:scale(1.35);box-shadow:0 0 22px rgba(74,222,128,1),0 0 0 6px rgba(74,222,128,.15)}}
+.audio-meter{display:inline-flex;align-items:flex-end;gap:3px;height:26px;padding:0 8px;background:rgba(15,23,42,.85);border:1px solid var(--border);border-radius:999px;transition:all .3s}
+.audio-meter .audio-bar{width:4px;background:linear-gradient(to top,var(--accent),var(--accent2));border-radius:2px;height:25%;transition:height .12s ease;opacity:.35}
+.audio-meter.active{border-color:var(--accent);box-shadow:0 0 12px rgba(56,189,248,.3)}
+.audio-meter.active .audio-bar{opacity:1}
+.audio-meter.active .audio-bar:nth-child(1){animation:audioWave .45s ease-in-out infinite}
+.audio-meter.active .audio-bar:nth-child(2){animation:audioWave .55s ease-in-out .08s infinite}
+.audio-meter.active .audio-bar:nth-child(3){animation:audioWave .38s ease-in-out .16s infinite}
+.audio-meter.active .audio-bar:nth-child(4){animation:audioWave .5s ease-in-out .04s infinite}
+.audio-meter.active .audio-bar:nth-child(5){animation:audioWave .42s ease-in-out .12s infinite}
+.audio-meter.active .audio-bar:nth-child(6){animation:audioWave .48s ease-in-out .1s infinite}
+@keyframes audioWave{0%,100%{height:20%}50%{height:95%}}
+.live-protocol-chip{display:inline-flex;align-items:center;gap:.4rem;padding:.4rem .95rem;border-radius:6px;font-size:.8rem;font-weight:800;letter-spacing:.06em;text-transform:uppercase;background:linear-gradient(135deg,rgba(167,139,250,.25),rgba(167,139,250,.1));border:1px solid rgba(167,139,250,.5);color:#c4b5fd}
+.live-protocol-chip.unknown{background:rgba(148,163,184,.1);border-color:rgba(148,163,184,.3);color:var(--muted)}
+.cc-chip{display:inline-flex;align-items:center;gap:.4rem;padding:.4rem .95rem;border-radius:6px;font-size:.8rem;font-weight:800;letter-spacing:.05em;text-transform:uppercase;background:linear-gradient(135deg,rgba(34,211,238,.28),rgba(34,211,238,.08));border:1px solid rgba(34,211,238,.65);color:var(--accent2);box-shadow:0 0 12px rgba(34,211,238,.2)}
+.enc-algo-chip{display:inline-flex;align-items:center;gap:.35rem;padding:.4rem .9rem;border-radius:6px;font-size:.76rem;font-weight:800;letter-spacing:.04em;text-transform:uppercase}
+.enc-algo-chip.clear{background:rgba(74,222,128,.15);border:1px solid rgba(74,222,128,.5);color:var(--success)}
+.enc-algo-chip.encrypted{background:rgba(244,63,94,.18);border:1px solid rgba(244,63,94,.5);color:#fda4af}
+.live-type{padding:.35rem .75rem;border-radius:6px;font-size:.72rem;font-weight:700;text-transform:uppercase;background:rgba(56,189,248,.15);color:var(--accent);letter-spacing:.04em;border:1px solid rgba(56,189,248,.3)}
+.live-type.call{background:rgba(74,222,128,.15);color:var(--success);border-color:rgba(74,222,128,.3)}
+.live-type.enc{background:rgba(244,63,94,.18);color:#fda4af;border-color:rgba(244,63,94,.3)}
+.live-type.data{background:rgba(167,139,250,.15);color:var(--purple);border-color:rgba(167,139,250,.3)}
+.live-type.emerg{background:rgba(248,113,113,.2);color:var(--danger);border-color:rgba(248,113,113,.4);animation:pulseRed 1.2s infinite}
+.live-type.private{background:rgba(167,139,250,.15);color:var(--purple);border-color:rgba(167,139,250,.3)}
+.live-source{font-size:.68rem;color:var(--muted);font-family:'Cascadia Code',monospace;padding:.25rem .55rem;border-radius:5px;background:rgba(51,65,85,.6);letter-spacing:.02em;margin-left:auto}
+.live-main{display:grid;grid-template-columns:1fr 1fr;gap:.85rem;margin-bottom:.85rem;position:relative;z-index:1}
+@media(max-width:700px){.live-main{grid-template-columns:1fr}}
+.live-item{background:rgba(15,23,42,.6);border:1px solid var(--border);border-radius:10px;padding:.8rem 1rem}
+.live-item.tg{border-left:4px solid var(--success)}
+.live-item.rid{border-left:4px solid var(--warning)}
+.live-item.tgt{border-left:4px solid var(--purple)}
+.live-label{font-size:.65rem;color:var(--muted);letter-spacing:.08em;font-weight:700;margin-bottom:.15rem;text-transform:uppercase}
+.live-id{font-family:'Cascadia Code',monospace;font-size:1.8rem;font-weight:800;line-height:1.1;letter-spacing:-.02em}
+.live-item.tg .live-id{color:var(--success)}
+.live-item.rid .live-id{color:var(--warning)}
+.live-item.tgt .live-id{color:var(--purple)}
+.live-alias{font-size:1.15rem;color:#f1f5f9;margin-top:.3rem;font-weight:600;line-height:1.25;text-shadow:0 1px 2px rgba(0,0,0,.4)}
+.live-alias.muted{color:#64748b;font-style:italic;font-weight:400;font-size:.85rem;text-shadow:none}
+.live-fields{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:.4rem;position:relative;z-index:1}
+.live-chip{background:rgba(15,23,42,.75);border:1px solid var(--border);border-radius:6px;padding:.4rem .55rem;display:flex;flex-direction:column;gap:.1rem;min-width:0}
+.live-chip-label{font-size:.56rem;color:var(--muted);letter-spacing:.08em;font-weight:700;text-transform:uppercase}
+.live-chip-value{font-family:'Cascadia Code',monospace;font-size:.85rem;font-weight:700;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.live-chip-value.accent{color:var(--accent)}
+.live-chip-value.success{color:var(--success)}
+.live-chip-value.warning{color:var(--warning)}
+.live-chip-value.purple{color:var(--purple)}
+.live-raw{margin-top:.7rem;padding-top:.55rem;border-top:1px solid var(--border);font-family:'Cascadia Code',monospace;font-size:.72rem;color:#64748b;word-break:break-all;line-height:1.45;position:relative;z-index:1;max-height:5em;overflow:auto}
+.live-widget.empty{border-color:var(--warning);border-style:dashed}
+.live-widget.compact{padding:.85rem 1rem;border-radius:12px}
+.live-widget.compact .live-badge{font-size:.62rem;padding:.28rem .65rem}
+.live-widget.compact .live-id{font-size:1.4rem}
+.live-widget.compact .live-alias{font-size:1rem}
+.live-widget.compact .live-item{padding:.6rem .8rem}
+.live-widget.compact .live-fields{grid-template-columns:repeat(auto-fill,minmax(90px,1fr));gap:.3rem}
+.live-widget.compact .live-chip-value{font-size:.78rem}
+.live-widget.compact .live-raw{font-size:.66rem;max-height:3.5em}
+.live-widget.compact .sys-tag{font-size:.6rem;padding:.2rem .5rem}
+
+/* ═══════ TYPE FILTER ═══════ */
+.type-filter{display:flex;flex-wrap:wrap;gap:.4rem;margin:.75rem 0;padding:.55rem .65rem;background:var(--surface);border:1px solid var(--border);border-radius:8px;align-items:center}
+.type-filter .filter-label{font-size:.7rem;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;font-weight:700;margin-right:.25rem}
+.type-filter .filter-btn{background:transparent;color:var(--muted);border:1px solid var(--border);padding:.35rem .85rem;border-radius:999px;font-size:.78rem;font-weight:600;cursor:pointer;transition:all .2s;display:inline-flex;align-items:center;gap:.4rem}
+.type-filter .filter-btn:hover{background:var(--surface2);color:var(--text)}
+.type-filter .filter-btn.active{background:var(--accent);color:#0f172a;border-color:var(--accent);box-shadow:0 2px 8px rgba(56,189,248,.3)}
+.type-filter .filter-btn.active[data-filter="clear"]{background:var(--success);border-color:var(--success)}
+.type-filter .filter-btn.active[data-filter="encrypted"]{background:var(--danger);border-color:var(--danger);color:#fff}
+.type-filter .filter-btn.active[data-filter="emergency"]{background:#f97316;border-color:#f97316;color:#fff}
+.type-filter .filter-btn.active[data-filter="private"]{background:var(--purple);border-color:var(--purple)}
+.type-filter .filter-btn .count{background:rgba(0,0,0,.25);padding:.05rem .4rem;border-radius:8px;font-size:.7rem;font-weight:800;min-width:20px;text-align:center}
+.type-filter .filter-btn.active .count{background:rgba(0,0,0,.2)}
+
+.empty-state-content{padding:.5rem;position:relative;z-index:1}
+.empty-title{font-size:1rem;font-weight:700;color:var(--warning);margin-bottom:.5rem;display:flex;align-items:center;gap:.5rem}
+.empty-desc{font-size:.8rem;color:var(--muted);line-height:1.6;margin-bottom:.75rem}
+.empty-desc code{background:rgba(56,189,248,.15);color:var(--accent);padding:.15rem .4rem;border-radius:3px;font-size:.85em}
+.raw-tail{background:#020617;border:1px solid var(--border);border-radius:6px;padding:.5rem .7rem;max-height:180px;overflow:auto;margin-top:.5rem}
+.raw-tail-title{font-size:.65rem;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;margin-bottom:.35rem}
+.raw-tail-line{font-family:'Cascadia Code',monospace;font-size:.7rem;color:#cbd5e1;padding:.15rem 0;word-break:break-all;line-height:1.4;border-bottom:1px solid rgba(71,85,105,.2)}
+.raw-tail-line:last-child{border-bottom:none}
+
+.live-history{display:flex;flex-wrap:wrap;gap:.4rem;margin-bottom:1rem}
+.live-history-item{display:inline-flex;align-items:center;gap:.4rem;background:var(--surface);border:1px solid var(--border);border-radius:6px;padding:.35rem .65rem;font-size:.75rem;transition:all .3s}
+.live-history-item.current{border-color:var(--accent);background:rgba(56,189,248,.08)}
+.hist-time{color:var(--muted);font-family:monospace;font-size:.7rem}
+.hist-tag{padding:.05rem .4rem;border-radius:3px;font-weight:600;font-size:.72rem;font-family:monospace}
+.hist-tag.tg{background:rgba(74,222,128,.15);color:var(--success)}
+.hist-tag.rid{background:rgba(251,191,36,.15);color:var(--warning)}
+.hist-alias{color:#94a3b8;font-size:.7rem}
+
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:.9rem;margin-bottom:1.25rem}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:.9rem 1.1rem}
+.card .label{font-size:.7rem;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
+.card .value{font-size:1.5rem;font-weight:700;margin-top:.25rem;color:var(--accent)}
+.card.purple .value{color:var(--purple)}
+.card.green .value{color:var(--success)}
+.card.orange .value{color:var(--warning)}
+.card.multi .value{font-size:1.1rem}
+
+.panel-grid{display:grid;grid-template-columns:1fr 1fr;gap:1.25rem;margin-bottom:1rem}
+@media(max-width:900px){.panel-grid{grid-template-columns:1fr}}
+
+.toolbar{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:.6rem .8rem;margin-bottom:.75rem}
+.toolbar .spacer{flex:1}
+.toolbar .status{font-size:.8rem;color:var(--muted)}
+.toolbar .status.dirty{color:var(--warning)}
+.toolbar .status.saved{color:var(--success)}
+.toolbar .order-hint{font-size:.72rem;color:var(--muted);font-style:italic}
+.search-input{background:var(--surface2);border:1px solid var(--border);color:var(--text);padding:.45rem .75rem;border-radius:6px;font-size:.85rem;min-width:180px}
+.search-counter{background:var(--surface2);border:1px solid var(--border);padding:.35rem .55rem;border-radius:4px;font-family:monospace;font-size:.72rem;font-weight:700;color:var(--accent);min-width:48px;text-align:center}
+.clear-search{background:transparent;border:1px solid var(--border);color:var(--muted);padding:.35rem .55rem;border-radius:4px;font-size:.75rem;cursor:pointer;transition:all .2s}
+.clear-search:hover{background:var(--surface2);color:var(--text)}
+
+.table-wrap{background:var(--surface);border:1px solid var(--border);border-radius:10px;overflow:auto;max-height:600px;transition:background .6s}
+table.data-table{width:100%;border-collapse:collapse;font-size:.85rem}
+table.data-table th{background:var(--surface2);color:var(--accent2);font-weight:600;padding:.6rem .8rem;text-align:left;position:sticky;top:0;z-index:1;border-bottom:1px solid var(--border)}
+table.data-table td{padding:.5rem .8rem;border-bottom:1px solid var(--border);vertical-align:middle}
+table.data-table tbody tr:hover td{background:rgba(56,189,248,.05)}
+table.data-table td.row-num{color:var(--muted);font-family:monospace;font-size:.75rem;width:55px}
+table.data-table td code{background:rgba(56,189,248,.1);color:var(--accent);padding:.15rem .5rem;border-radius:4px;font-size:.85rem;font-family:'Cascadia Code',monospace;font-weight:600}
+table.data-table .row-action{background:transparent;border:1px solid transparent;color:var(--muted);padding:.3rem .5rem;border-radius:4px;font-size:.9rem;cursor:pointer;opacity:.55;transition:all .2s}
+table.data-table .row-action:hover{opacity:1;background:var(--surface2)}
+table.data-table .row-action.delete-btn:hover{background:rgba(248,113,113,.15);color:var(--danger)}
+table.data-table .row-action.edit-btn:hover{background:rgba(56,189,248,.15);color:var(--accent)}
+
+.sys-pill{display:inline-flex;align-items:center;gap:.3rem;padding:.1rem .5rem;border-radius:4px;font-size:.65rem;font-weight:700;letter-spacing:.02em;white-space:nowrap}
+.sys-pill .dot{width:6px;height:6px;border-radius:50%}
+
+.log-viewer{background:#020617;border:1px solid var(--border);border-radius:10px;padding:.8rem;font-family:'Cascadia Code',monospace;font-size:.78rem;line-height:1.6;max-height:650px;overflow-y:auto;white-space:pre-wrap;word-break:break-word}
+.log-line{padding:1px 0}
+.log-line .ts{color:var(--accent2)}
+.log-line .tg{color:var(--success);font-weight:600}
+.log-line .rid{color:var(--warning);font-weight:600}
+.log-line em{color:#cbd5e1;font-style:normal;font-size:.9em;background:rgba(148,163,184,.15);padding:.05rem .35rem;border-radius:3px;margin-left:.2rem}
+
+.chart-container{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:1rem;margin-bottom:1rem;height:260px;position:relative}
+
+.recent-feed{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:.6rem;max-height:540px;overflow-y:auto}
+.activity-item{padding:.55rem .7rem;border-bottom:1px solid var(--border);font-size:.82rem;display:flex;flex-wrap:wrap;align-items:center;gap:.4rem}
+.activity-item .time{color:var(--muted);font-family:monospace;font-size:.72rem;min-width:60px}
+.activity-item .type{background:rgba(56,189,248,.15);color:var(--accent);padding:.1rem .45rem;border-radius:3px;font-size:.7rem;font-weight:600;text-transform:uppercase}
+.activity-item .type.enc{background:rgba(248,113,113,.15);color:var(--danger)}
+.activity-item .type.emerg{background:rgba(249,115,22,.2);color:#fb923c}
+.activity-item .type.private{background:rgba(167,139,250,.15);color:var(--purple)}
+.activity-item .tg-tag{background:rgba(74,222,128,.15);color:var(--success);padding:.1rem .45rem;border-radius:3px;font-weight:600;font-size:.75rem}
+.activity-item .rid-tag{background:rgba(251,191,36,.15);color:var(--warning);padding:.1rem .45rem;border-radius:3px;font-weight:600;font-size:.75rem}
+.activity-item .alias{color:#cbd5e1;font-size:.75rem;margin-left:.2rem}
+.live-dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--success);box-shadow:0 0 0 0 rgba(74,222,128,.7);animation:pulse 2s infinite}
+@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(74,222,128,.7)}70%{box-shadow:0 0 0 8px rgba(74,222,128,0)}100%{box-shadow:0 0 0 0 rgba(74,222,128,0)}}
+
+.empty-msg{padding:2rem;text-align:center;color:var(--muted);font-size:.85rem}
+.field-row{display:flex;gap:.5rem;align-items:center;margin-bottom:.5rem;flex-wrap:wrap}
+.field-row label{font-size:.8rem;color:var(--muted);min-width:80px}
+.field-row input[type=text]{flex:1;min-width:200px;background:var(--surface);border:1px solid var(--border);color:var(--text);padding:.45rem .6rem;border-radius:6px;font-family:monospace;font-size:.85rem}
+textarea.raw-editor{width:100%;min-height:420px;background:#020617;color:var(--text);border:1px solid var(--border);border-radius:8px;padding:.75rem;font-family:'Cascadia Code',monospace;font-size:.8rem;line-height:1.5;resize:vertical}
+
+.toast-container{position:fixed;bottom:1rem;right:1rem;display:flex;flex-direction:column;gap:.5rem;z-index:3000;pointer-events:none}
+.toast{background:var(--surface);border:1px solid var(--border);border-left:3px solid var(--accent);padding:.65rem 1rem;border-radius:6px;font-size:.82rem;color:var(--text);opacity:0;transform:translateX(20px);transition:all .3s;box-shadow:0 4px 12px rgba(0,0,0,.4);max-width:340px}
+.toast.show{opacity:1;transform:translateX(0)}
+.toast.success{border-left-color:var(--success)}
+.toast.warning{border-left-color:var(--warning)}
+.toast.error{border-left-color:var(--danger)}
+@keyframes flashUpdate{0%{background:rgba(74,222,128,.25)}100%{background:transparent}}
+.flash{animation:flashUpdate 1.2s ease-out}
+
+.modal-overlay{position:fixed;inset:0;background:rgba(0,0,0,.8);z-index:2000;padding:1.5rem;overflow:auto;display:none}
+.modal-overlay.show{display:block}
+.modal-content{max-width:1300px;margin:0 auto;background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:1.5rem;box-shadow:0 20px 60px rgba(0,0,0,.6)}
+.modal-content.narrow{max-width:520px}
+.modal-header{display:flex;justify-content:space-between;align-items:center;margin-bottom:1rem;gap:1rem;flex-wrap:wrap}
+.diag-stats{display:flex;gap:1rem;flex-wrap:wrap;margin-bottom:.75rem;font-size:.82rem;color:var(--muted)}
+.diag-stat{background:var(--surface2);padding:.4rem .75rem;border-radius:6px}
+.diag-stat strong{color:var(--accent);font-family:monospace}
+.diag-body{background:#020617;border:1px solid var(--border);border-radius:8px;padding:.5rem;max-height:520px;overflow:auto}
+.diag-line{display:grid;grid-template-columns:auto 1fr auto;gap:.5rem;padding:.3rem .5rem;border-bottom:1px solid rgba(71,85,105,.3);font-family:'Cascadia Code',monospace;font-size:.75rem;align-items:start}
+.diag-line.match{background:rgba(74,222,128,.08);border-left:3px solid var(--success)}
+.diag-line.no-match{background:rgba(248,113,113,.04);border-left:3px solid transparent}
+.diag-marker{font-size:.85rem;padding-top:.1rem}
+.diag-raw{color:#cbd5e1;word-break:break-all;line-height:1.4}
+.diag-info{font-size:.7rem;color:var(--success);white-space:nowrap;padding-top:.1rem}
+.diag-info.none{color:#64748b}
+
+.file-table{width:100%;border-collapse:collapse;font-size:.82rem}
+.file-table th{background:var(--surface2);color:var(--accent2);padding:.5rem .7rem;text-align:left;border-bottom:1px solid var(--border);position:sticky;top:0}
+.file-table td{padding:.4rem .7rem;border-bottom:1px solid rgba(71,85,105,.3);font-family:'Cascadia Code',monospace;font-size:.78rem}
+.file-table tr:hover td{background:rgba(56,189,248,.05)}
+.file-table tr.matched td{background:rgba(74,222,128,.1)}
+.file-badge{display:inline-block;padding:.1rem .4rem;border-radius:3px;font-size:.65rem;font-weight:700}
+.file-badge.ok{background:rgba(74,222,128,.2);color:var(--success)}
+.file-badge.event{background:rgba(251,191,36,.2);color:var(--warning)}
+.file-badge.other{background:rgba(148,163,184,.15);color:var(--muted)}
+.file-empty{text-align:center;padding:2rem;color:var(--muted)}
+
+.form-field{display:flex;flex-direction:column;gap:.35rem;margin-bottom:.85rem}
+.form-field label{font-size:.75rem;color:var(--muted);font-weight:700;text-transform:uppercase;letter-spacing:.04em}
+.form-field label .req{color:var(--danger);margin-left:.15rem}
+.form-field input{background:var(--surface2);border:1px solid var(--border);color:var(--text);padding:.6rem .8rem;border-radius:6px;font-family:'Cascadia Code',monospace;font-size:.9rem;transition:all .2s}
+.form-field input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px rgba(56,189,248,.15)}
+.form-actions{display:flex;gap:.5rem;justify-content:flex-end;margin-top:.75rem}
+.entry-preview{margin-top:.75rem;padding:.6rem .8rem;background:#020617;border:1px solid var(--border);border-radius:6px;font-family:'Cascadia Code',monospace;font-size:.78rem;color:#94a3b8;word-break:break-all}
+.entry-preview strong{color:var(--accent);font-size:.7rem;text-transform:uppercase;letter-spacing:.06em;display:block;margin-bottom:.3rem}
+.entry-preview .preview-line{color:#cbd5e1}
+
+/* ═══════ SYSTEM MODAL ═══════ */
+.color-palette{display:flex;gap:.45rem;flex-wrap:wrap;margin-top:.25rem}
+.color-swatch{width:30px;height:30px;border-radius:50%;cursor:pointer;border:2px solid transparent;transition:all .15s}
+.color-swatch.selected{border-color:white;box-shadow:0 0 0 3px rgba(56,189,248,.5);transform:scale(1.1)}
+.color-swatch:hover{transform:scale(1.1)}
+.sys-manage-row{display:flex;align-items:center;gap:.6rem;padding:.55rem .75rem;background:var(--surface2);border-radius:6px;margin-bottom:.4rem}
+.sys-manage-row .dot{width:12px;height:12px;border-radius:50%;flex-shrink:0}
+.sys-manage-row input{flex:1;background:var(--bg);border:1px solid var(--border);color:var(--text);padding:.35rem .55rem;border-radius:4px;font-size:.85rem}
+.sys-manage-row .del-sys{background:transparent;border:1px solid var(--border);color:var(--danger);padding:.3rem .6rem;border-radius:4px;font-size:.75rem;cursor:pointer}
+.sys-manage-row .del-sys:hover{background:rgba(248,113,113,.15)}
+</style>
+</head>
+<body>
+<div class="app">
+
+  <header>
+    <div>
+      <h1>📡 DSDPlus Dashboard <span class="version-badge">Master v2.0 · Multi-System</span></h1>
+      <p class="folder-path" id="folderPath">Sin sistemas conectados</p>
+    </div>
+    <div class="header-actions">
+      <label class="watch-toggle"><input type="checkbox" id="autoRefresh" checked><span>Auto-refresh</span></label>
+      <span id="rtIndicator" class="rt-indicator" style="display:none">⚡ TIEMPO REAL</span>
+      <select id="refreshInterval">
+        <option value="250">⚡ 250 ms</option>
+        <option value="500">⚡ 500 ms</option>
+        <option value="1000">1 s</option>
+        <option value="2000" selected>2 s</option>
+        <option value="5000">5 s</option>
+        <option value="10000">10 s</option>
+        <option value="30000">30 s</option>
+      </select>
+      <span id="lastUpdate" class="last-update">—</span>
+      <span id="connectionStatus" class="status-badge disconnected">● Desconectado</span>
+      <button id="backupAllBtn" class="secondary" disabled>💾 Backup todo</button>
+    </div>
+  </header>
+
+  <!-- ═══════ SYSTEMS BAR ═══════ -->
+  <div class="systems-bar" id="systemsBar">
+    <span class="sb-label">Sistemas:</span>
+    <button class="sys-add" id="addSystemBtn">➕ Añadir sistema</button>
+    <button class="sys-manage" id="manageSystemsBtn" style="display:none">⚙️ Gestionar</button>
+    <span style="flex:1"></span>
+    <span id="systemsInfo" style="font-size:.72rem;color:var(--muted);font-family:monospace"></span>
+  </div>
+
+  <div id="banner" class="banner" style="display:none">
+    <span class="msg" id="bannerMsg"></span>
+    <button onclick="document.getElementById('banner').style.display='none'">✕</button>
+  </div>
+
+  <nav class="tabs">
+    <button class="tab-btn active" data-tab="panel">📊 Panel</button>
+    <button class="tab-btn" data-tab="events">📝 Eventos</button>
+    <button class="tab-btn" data-tab="radios">📻 Radios</button>
+    <button class="tab-btn" data-tab="groups">👥 Grupos</button>
+    <button class="tab-btn" data-tab="networks">🌐 Redes</button>
+    <button class="tab-btn" data-tab="frequencies">📶 Frecuencias</button>
+    <button class="tab-btn" data-tab="p25">📡 P25</button>
+    <button class="tab-btn" data-tab="sites">🗼 Sites</button>
+    <button class="tab-btn" data-tab="raw">📄 Raw</button>
+  </nav>
+
+  <section id="panel" class="tab-panel active">
+    <div id="liveWidgets" class="live-widgets-container"></div>
+
+    <div class="type-filter" id="typeFilter">
+      <span class="filter-label">Filtro:</span>
+      <button class="filter-btn active" data-filter="all">🎛️ Todas <span class="count" id="cnt-all">0</span></button>
+      <button class="filter-btn" data-filter="clear">🔓 Voz clara <span class="count" id="cnt-clear">0</span></button>
+      <button class="filter-btn" data-filter="encrypted">🔒 Encriptado <span class="count" id="cnt-encrypted">0</span></button>
+      <button class="filter-btn" data-filter="emergency">⚠️ Emergencias <span class="count" id="cnt-emergency">0</span></button>
+      <button class="filter-btn" data-filter="private">🎯 Privado <span class="count" id="cnt-private">0</span></button>
+    </div>
+
+    <div id="liveHistory" class="live-history"></div>
+    <div style="margin-bottom:1rem;display:flex;gap:.5rem;flex-wrap:wrap">
+      <button id="showDiagBtn" class="secondary tiny">🔍 Diagnóstico</button>
+      <button id="copyLogBtn" class="secondary tiny">📋 Copiar log activo</button>
+      <button id="refreshLogNowBtn" class="secondary tiny">🔄 Refrescar widget</button>
+    </div>
+
+    <div class="cards">
+      <div class="card"><div class="label">Sistemas activos</div><div class="value" id="totalSystems">0</div></div>
+      <div class="card"><div class="label">Eventos totales</div><div class="value" id="totalEvents">—</div></div>
+      <div class="card green"><div class="label">Radios (total)</div><div class="value" id="totalRadios">—</div></div>
+      <div class="card"><div class="label">Talkgroups (total)</div><div class="value" id="totalGroups">—</div></div>
+      <div class="card purple"><div class="label">Redes (total)</div><div class="value" id="totalNetworks">—</div></div>
+      <div class="card orange"><div class="label">Frecuencias (total)</div><div class="value" id="totalFreqs">—</div></div>
+    </div>
+    <div class="panel-grid">
+      <div>
+        <h2>⚡ Actividad reciente <span style="font-size:.7rem;color:var(--muted);font-weight:400">(<span class="live-dot"></span> todos los sistemas)</span></h2>
+        <div class="recent-feed" id="recentFeed"><div class="empty-msg">Añade un sistema para comenzar.</div></div>
+      </div>
+      <div>
+        <h2>📊 Top talkgroups <span style="font-size:.7rem;color:var(--muted);font-weight:400">(color = sistema)</span></h2>
+        <div class="chart-container"><canvas id="tgChart"></canvas></div>
+        <h2>📻 Top radios</h2>
+        <div class="chart-container"><canvas id="ridChart"></canvas></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="events" class="tab-panel">
+    <div class="toolbar">
+      <h2 style="margin:0">Event log</h2>
+      <select id="eventSystemFilter" class="secondary" style="min-width:150px">
+        <option value="__all__">Todos los sistemas</option>
+      </select>
+      <select id="eventFileSelect" class="event-selector" title="Archivo .event">
+        <option value="__auto__">🔄 Auto</option>
+      </select>
+      <div class="spacer"></div>
+      <label style="font-size:.8rem;color:var(--muted)"><input type="checkbox" id="autoScroll" checked> Auto-scroll</label>
+      <button id="reloadLogBtn" class="secondary tiny">🔄 Recargar</button>
+      <button id="downloadLogBtn" class="secondary tiny">⬇️ Descargar</button>
+      <button id="clearLogBtn" class="danger tiny">🗑️ Vaciar</button>
+    </div>
+    <div class="log-viewer" id="logViewer"><div class="empty-msg">Conecta un sistema.</div></div>
+  </section>
+
+  <section id="radios" class="tab-panel">
+    <h2>📻 Radios · todos los sistemas</h2>
+    <div class="toolbar">
+      <input type="text" class="search-input" data-search="DSDPlus.radios" placeholder="🔍 Buscar RID, alias o sistema…">
+      <span class="search-counter" id="count-DSDPlus.radios">0</span>
+      <button class="clear-search" data-clear-search="DSDPlus.radios">✕</button>
+      <button data-add="DSDPlus.radios" class="secondary">➕ Añadir</button>
+      <button data-save="DSDPlus.radios" class="save-btn" disabled>💾 Guardar todo</button>
+      <button data-reload="DSDPlus.radios" class="secondary">🔄 Recargar</button>
+      <div class="spacer"></div>
+      <span class="order-hint">▼ más reciente arriba</span>
+    </div>
+    <div class="table-wrap" id="table-DSDPlus.radios"><div class="empty-msg">Sin datos</div></div>
+  </section>
+
+  <section id="groups" class="tab-panel">
+    <h2>👥 Talkgroups · todos los sistemas</h2>
+    <div class="toolbar">
+      <input type="text" class="search-input" data-search="DSDPlus.groups" placeholder="🔍 Buscar TGID, alias o sistema…">
+      <span class="search-counter" id="count-DSDPlus.groups">0</span>
+      <button class="clear-search" data-clear-search="DSDPlus.groups">✕</button>
+      <button data-add="DSDPlus.groups" class="secondary">➕ Añadir</button>
+      <button data-save="DSDPlus.groups" class="save-btn" disabled>💾 Guardar todo</button>
+      <button data-reload="DSDPlus.groups" class="secondary">🔄 Recargar</button>
+      <div class="spacer"></div>
+      <span class="order-hint">▼ más reciente arriba</span>
+    </div>
+    <div class="table-wrap" id="table-DSDPlus.groups"><div class="empty-msg">Sin datos</div></div>
+  </section>
+
+  <section id="networks" class="tab-panel">
+    <h2>🌐 Redes · todos los sistemas</h2>
+    <div class="toolbar">
+      <input type="text" class="search-input" data-search="DSDPlus.networks" placeholder="🔍 Buscar…">
+      <span class="search-counter" id="count-DSDPlus.networks">0</span>
+      <button class="clear-search" data-clear-search="DSDPlus.networks">✕</button>
+      <button data-add="DSDPlus.networks" class="secondary">➕ Añadir</button>
+      <button data-save="DSDPlus.networks" class="save-btn" disabled>💾 Guardar todo</button>
+      <button data-reload="DSDPlus.networks" class="secondary">🔄 Recargar</button>
+      <div class="spacer"></div>
+    </div>
+    <div class="table-wrap" id="table-DSDPlus.networks"><div class="empty-msg">Sin datos</div></div>
+  </section>
+
+  <section id="frequencies" class="tab-panel">
+    <h2>📶 Frecuencias · todos los sistemas</h2>
+    <div class="toolbar">
+      <input type="text" class="search-input" data-search="DSDPlus.frequencies" placeholder="🔍 Buscar…">
+      <span class="search-counter" id="count-DSDPlus.frequencies">0</span>
+      <button class="clear-search" data-clear-search="DSDPlus.frequencies">✕</button>
+      <button data-add="DSDPlus.frequencies" class="secondary">➕ Añadir</button>
+      <button data-save="DSDPlus.frequencies" class="save-btn" disabled>💾 Guardar todo</button>
+      <button data-reload="DSDPlus.frequencies" class="secondary">🔄 Recargar</button>
+      <div class="spacer"></div>
+    </div>
+    <div class="table-wrap" id="table-DSDPlus.frequencies"><div class="empty-msg">Sin datos</div></div>
+  </section>
+
+  <section id="p25" class="tab-panel">
+    <h2>📡 P25 Data · todos los sistemas</h2>
+    <div class="toolbar">
+      <input type="text" class="search-input" data-search="DSDPlus.P25data" placeholder="🔍 Buscar…">
+      <span class="search-counter" id="count-DSDPlus.P25data">0</span>
+      <button class="clear-search" data-clear-search="DSDPlus.P25data">✕</button>
+      <button data-add="DSDPlus.P25data" class="secondary">➕ Añadir</button>
+      <button data-save="DSDPlus.P25data" class="save-btn" disabled>💾 Guardar todo</button>
+      <button data-reload="DSDPlus.P25data" class="secondary">🔄 Recargar</button>
+      <div class="spacer"></div>
+    </div>
+    <div class="table-wrap" id="table-DSDPlus.P25data"><div class="empty-msg">Sin datos</div></div>
+  </section>
+
+  <section id="sites" class="tab-panel">
+    <h2>🗼 Sites · todos los sistemas</h2>
+    <div class="toolbar">
+      <input type="text" class="search-input" data-search="DSDPlus.siteLoader" placeholder="🔍 Buscar sitio…">
+      <span class="search-counter" id="count-DSDPlus.siteLoader">0</span>
+      <button class="clear-search" data-clear-search="DSDPlus.siteLoader">✕</button>
+      <button data-add="DSDPlus.siteLoader" class="secondary">➕ Añadir</button>
+      <button data-save="DSDPlus.siteLoader" class="save-btn" disabled>💾 Guardar todo</button>
+      <button data-reload="DSDPlus.siteLoader" class="secondary">🔄 Recargar</button>
+      <div class="spacer"></div>
+    </div>
+    <div class="table-wrap" id="table-DSDPlus.siteLoader"><div class="empty-msg">Sin datos</div></div>
+  </section>
+
+  <section id="raw" class="tab-panel">
+    <h2>📄 Editor Raw</h2>
+    <div class="field-row">
+      <label>Sistema:</label>
+      <select id="rawSystemSelect" style="min-width:180px"></select>
+      <label>Archivo:</label>
+      <input type="text" id="rawFilename" placeholder="DSDPlus.bat" value="DSDPlus.bat">
+      <button id="rawLoadBtn" class="secondary">📂 Cargar</button>
+      <button id="rawSaveBtn" class="save-btn" disabled>💾 Guardar</button>
+      <button id="rawDownloadBtn" class="secondary" disabled>⬇️ Descargar</button>
+    </div>
+    <div id="rawStatus" style="font-size:.8rem;color:var(--muted);margin-bottom:.5rem"></div>
+    <textarea id="rawEditor" class="raw-editor" placeholder="Selecciona sistema y archivo, luego pulsa Cargar…"></textarea>
+  </section>
+
+</div>
+
+<!-- Modal: Añadir sistema -->
+<div id="addSystemModal" class="modal-overlay">
+  <div class="modal-content narrow">
+    <div class="modal-header">
+      <h2>➕ Añadir sistema</h2>
+      <button onclick="closeAddSystemModal()" class="secondary tiny">✕</button>
+    </div>
+    <div class="form-field">
+      <label>Nombre del sistema</label>
+      <input type="text" id="newSysName" placeholder="Ej. P25 Principal" autocomplete="off">
+    </div>
+    <div class="form-field">
+      <label>Color identificador</label>
+      <div class="color-palette" id="newSysColors"></div>
+    </div>
+    <div style="padding:.6rem .8rem;background:rgba(56,189,248,.08);border:1px solid rgba(56,189,248,.3);border-radius:6px;font-size:.8rem;color:var(--muted);margin-top:.5rem">
+      Pulsa el botón para seleccionar la carpeta donde está DSDPlus. Debes dar permiso de <strong>lectura y escritura</strong>.
+    </div>
+    <div class="form-actions">
+      <button onclick="closeAddSystemModal()" class="secondary">Cancelar</button>
+      <button id="pickDirBtn">📁 Elegir carpeta y conectar</button>
+    </div>
+  </div>
+</div>
+
+<!-- Modal: Gestionar sistemas -->
+<div id="manageSystemsModal" class="modal-overlay">
+  <div class="modal-content narrow">
+    <div class="modal-header">
+      <h2>⚙️ Gestionar sistemas</h2>
+      <button onclick="closeManageSystemsModal()" class="secondary tiny">✕</button>
+    </div>
+    <div id="manageSysList"></div>
+    <div class="form-actions" style="justify-content:space-between">
+      <button onclick="closeManageSystemsModal();openAddSystemModal()" class="secondary">➕ Añadir otro</button>
+      <button onclick="closeManageSystemsModal()">Cerrar</button>
+    </div>
+  </div>
+</div>
+
+<!-- Modal: Diagnóstico -->
+<div id="diagModal" class="modal-overlay">
+  <div class="modal-content">
+    <div class="modal-header">
+      <h2>🔍 Diagnóstico</h2>
+      <div style="display:flex;gap:.5rem">
+        <button onclick="showDiagnostic()" class="secondary tiny">🔄 Refrescar</button>
+        <button onclick="document.getElementById('diagModal').classList.remove('show')" class="secondary tiny">✕ Cerrar</button>
+      </div>
+    </div>
+    <div id="diagContent"><div class="empty-msg">Cargando…</div></div>
+  </div>
+</div>
+
+<!-- Modal: Añadir/Editar entrada -->
+<div id="entryModal" class="modal-overlay">
+  <div class="modal-content narrow">
+    <div class="modal-header">
+      <h2 id="entryModalTitle">Agregar entrada</h2>
+      <button onclick="closeEntryModal()" class="secondary tiny">✕</button>
+    </div>
+    <div id="entryModalSystemInfo" style="margin-bottom:.75rem"></div>
+    <div id="entryModalFields"></div>
+    <div class="entry-preview" id="entryModalPreview"></div>
+    <div class="form-actions">
+      <button onclick="closeEntryModal()" class="secondary">Cancelar</button>
+      <button id="entryModalSaveBtn" onclick="saveEntryModal()">💾 Guardar</button>
+    </div>
+  </div>
+</div>
+
+<div id="toasts" class="toast-container"></div>
+
+<script>
+/* ═══════════════════════════════════════════════
+   ESTADO GLOBAL
+═══════════════════════════════════════════════ */
+const state = {
+  systems: [],                 // Array de sistemas
+  activeSystemIds: new Set(),  // Sistemas activos (filtro)
+  filterType: 'all',
+  watchTimer: null,
+  tgChart: null, ridChart: null,
+  entryModalContext: null,
+  newSystemDraft: { color: '#38bdf8' },
+  rxWindow: 3000,
+};
+
+const KNOWN_FILES = [
+  'DSDPlus.radios','DSDPlus.groups','DSDPlus.networks',
+  'DSDPlus.frequencies','DSDPlus.P25data','DSDPlus.siteLoader'
+];
+
+const COLOR_PALETTE = [
+  '#38bdf8','#a78bfa','#fb923c','#4ade80','#f472b6','#facc15','#22d3ee','#f87171'
+];
+
+const MODAL_SCHEMA = {
+  'DSDPlus.radios': [
+    { key: 'id', label: 'RID', placeholder: '1234567', required: true },
+    { key: 'alias', label: 'Alias', placeholder: 'Station 5' },
+  ],
+  'DSDPlus.groups': [
+    { key: 'id', label: 'TGID', placeholder: '16001', required: true },
+    { key: 'alias', label: 'Alias', placeholder: 'Engine 1' },
+  ],
+  'DSDPlus.networks': [
+    { key: 'id', label: 'ID de red', placeholder: 'BEE00', required: true },
+    { key: 'alias', label: 'Nombre', placeholder: 'Sistema XYZ' },
+  ],
+  'DSDPlus.frequencies': [
+    { key: 'site', label: 'Sitio', placeholder: '1', required: true },
+    { key: 'lcn', label: 'LCN', placeholder: '42' },
+    { key: 'freq', label: 'Frecuencia (MHz)', placeholder: '851.0375' },
+    { key: 'extra', label: 'Extra', placeholder: '' },
+  ],
+  'DSDPlus.P25data': [
+    { key: 'site', label: 'Sitio', placeholder: '1', required: true },
+    { key: 'rfss', label: 'RFSS', placeholder: '1' },
+    { key: 'sysid', label: 'SysID', placeholder: '1A2' },
+    { key: 'nac', label: 'NAC', placeholder: '1A2' },
+    { key: 'wacn', label: 'WACN', placeholder: 'BEE00' },
+    { key: 'extra', label: 'Extra', placeholder: '' },
+  ],
+  'DSDPlus.siteLoader': [
+    { key: 'siteName', label: 'Nombre del sitio', placeholder: 'Site 1', required: true },
+    { key: 'protocol', label: 'Protocolo', placeholder: 'P25' },
+    { key: 'site', label: 'Site ID', placeholder: '1' },
+    { key: 'freqs', label: 'Frecuencias (coma)', placeholder: '851.0375, 851.2875' },
+  ],
+};
+
+/* ═══════════════════════════════════════════════
+   HELPERS GLOBALES
+═══════════════════════════════════════════════ */
+function escapeHtml(s){ return String(s).replace(/[&<>"']/g, m=>({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m])); }
+
+function createSystem(handle, name, color){
+  return {
+    id: 'sys_' + Date.now() + '_' + Math.random().toString(36).slice(2,7),
+    name, color, dirHandle: handle,
+    files: {}, fileStats: {}, fileCache: {}, resolvedNames: {},
+    eventFiles: [], activeEventFile: null, eventMode: '__auto__',
+    logCache: { text: null, ts: 0, file: null },
+    logCacheTTL: 1000,
+    lastRxAt: 0,
+    lastLiveRaw: null,
+    lastLiveRawBySlot: new Map(),
+    lastRxBySlot: new Map(),
+    typeCounts: { all:0, clear:0, encrypted:0, emergency:0, private:0 },
+    protocolCache: { key: null, protocol: null },
+    fsObserver: null,
+    lastPanelRefresh: 0,
+  };
+}
+
+function getSystem(id){ return state.systems.find(s => s.id === id); }
+function getActiveSystems(){ return state.systems.filter(s => state.activeSystemIds.has(s.id)); }
+
+function getColorStyle(color){ return `background:${color}22;color:${color};border:1px solid ${color}88`; }
+
+/* ═══════════════════════════════════════════════
+   FS HELPERS (por sistema)
+═══════════════════════════════════════════════ */
+async function refreshFileCache(sys){
+  sys.fileCache = {}; sys.resolvedNames = {};
+  if(!sys.dirHandle) return;
+  try{
+    for await (const entry of sys.dirHandle.values()){
+      if(entry.kind === 'file'){
+        sys.fileCache[entry.name.toLowerCase()] = entry.name;
+      }
+    }
+  }catch(e){ console.warn('refreshFileCache ['+sys.name+']:', e); }
+}
+async function resolveFileName(sys, logicalName){
+  if(!sys.dirHandle) return null;
+  if(sys.resolvedNames[logicalName]) return sys.resolvedNames[logicalName];
+  try{ await sys.dirHandle.getFileHandle(logicalName); sys.resolvedNames[logicalName] = logicalName; return logicalName; }catch{}
+  const lower = logicalName.toLowerCase();
+  if(sys.fileCache[lower]){ sys.resolvedNames[logicalName] = sys.fileCache[lower]; return sys.fileCache[lower]; }
+  const [base, ext] = logicalName.split(/\.(?=[^.]+$)/);
+  if(ext){
+    const variants = [base+'.'+ext.toUpperCase(), base+'.'+ext.charAt(0).toUpperCase()+ext.slice(1).toLowerCase(), base.toLowerCase()+'.'+ext.toLowerCase(), base.toUpperCase()+'.'+ext.toUpperCase()];
+    for(const v of variants){
+      if(sys.fileCache[v.toLowerCase()]){ sys.resolvedNames[logicalName] = sys.fileCache[v.toLowerCase()]; return sys.fileCache[v.toLowerCase()]; }
+    }
+  }
+  return null;
+}
+async function readFileText(sys, logicalName){
+  if(!sys.dirHandle) return null;
+  try{
+    const actualName = await resolveFileName(sys, logicalName);
+    if(!actualName) return null;
+    const fh = await sys.dirHandle.getFileHandle(actualName);
+    const f = await fh.getFile();
+    return await f.text();
+  }catch(e){ return null; }
+}
+function isEventFile(name){ return /\.event$/i.test(name) && !/\.bak$/i.test(name); }
+
+async function discoverEventFiles(sys){
+  if(!sys.dirHandle) return [];
+  const found = [];
+  try{
+    for await (const entry of sys.dirHandle.values()){
+      if(entry.kind === 'file' && isEventFile(entry.name)){
+        try{ const f = await entry.getFile(); found.push({ name: entry.name, size: f.size, sizeKB: (f.size/1024).toFixed(2), lastModified: new Date(f.lastModified), lastModifiedMs: f.lastModified }); }
+        catch{ found.push({ name: entry.name, size:-1, sizeKB:'?', lastModifiedMs:0 }); }
+      }
+    }
+  }catch(e){ console.warn('discoverEventFiles ['+sys.name+']:', e); }
+  found.sort((a,b)=>b.lastModifiedMs-a.lastModifiedMs);
+  sys.eventFiles = found;
+  return found;
+}
+function pickActiveEventFile(sys){
+  const files = sys.eventFiles;
+  if(!files.length){ sys.activeEventFile = null; return null; }
+  if(sys.eventMode === '__auto__'){
+    const sorted = [...files].sort((a,b)=>b.lastModifiedMs-a.lastModifiedMs);
+    sys.activeEventFile = sorted[0].name;
+    return sorted[0].name;
+  }
+  const wanted = sys.eventMode.toLowerCase();
+  const match = files.find(f=>f.name.toLowerCase() === wanted);
+  if(match){ sys.activeEventFile = match.name; return match.name; }
+  const sorted = [...files].sort((a,b)=>b.lastModifiedMs-a.lastModifiedMs);
+  sys.activeEventFile = sorted[0]?.name || null;
+  return sys.activeEventFile;
+}
+async function readEventLogTail(sys, maxBytes = 500000){
+  if(!sys.dirHandle || !sys.activeEventFile) return null;
+  try{
+    const fh = await sys.dirHandle.getFileHandle(sys.activeEventFile);
+    const f = await fh.getFile();
+    const size = f.size;
+    if(size <= maxBytes) return await f.text();
+    const blob = f.slice(size - maxBytes, size);
+    let text = await blob.text();
+    const firstNL = text.indexOf('\n');
+    if(firstNL >= 0) text = text.slice(firstNL + 1);
+    return text;
+  }catch(e){ return null; }
+}
+async function readEventLogCached(sys){
+  const now = Date.now();
+  const ttl = sys.logCacheTTL || 1000;
+  if(sys.logCache.text !== null && sys.logCache.file === sys.activeEventFile && (now - sys.logCache.ts) < ttl){
+    return sys.logCache.text;
+  }
+  const text = await readEventLogTail(sys);
+  sys.logCache = { text, ts: now, file: sys.activeEventFile };
+  return text;
+}
+async function getLogStats(sys){
+  if(!sys.dirHandle || !sys.activeEventFile) return { exists:false };
+  try{
+    const fh = await sys.dirHandle.getFileHandle(sys.activeEventFile);
+    const f = await fh.getFile();
+    return { exists:true, resolvedName:sys.activeEventFile, size:f.size, sizeKB:(f.size/1024).toFixed(1), lastModified: new Date(f.lastModified), ageSec: Math.round((Date.now()-f.lastModified)/1000) };
+  }catch{ return { exists:false }; }
+}
+async function writeFileText(sys, logicalName, content){
+  if(!sys.dirHandle) throw new Error('Sin carpeta');
+  const existing = await resolveFileName(sys, logicalName);
+  const actualName = existing || logicalName;
+  const fh = await sys.dirHandle.getFileHandle(actualName,{create:true});
+  const w = await fh.createWritable(); await w.write(content); await w.close();
+  sys.logCache.ts = 0;
+  await refreshFileCache(sys);
+  sys.resolvedNames[logicalName] = actualName;
+}
+async function backupFile(sys, logicalName){
+  const c = await readFileText(sys, logicalName);
+  if(c===null || c.length===0) return false;
+  const actual = sys.resolvedNames[logicalName] || logicalName;
+  await writeFileText(sys, actual + '.bak', c);
+  return true;
+}
+async function getFileStats(sys, logicalName){
+  if(!sys.dirHandle) return null;
+  try{
+    const actual = await resolveFileName(sys, logicalName);
+    if(!actual) return null;
+    const fh = await sys.dirHandle.getFileHandle(actual);
+    const f = await fh.getFile();
+    return { lastModified:f.lastModified, size:f.size, name:actual };
+  }catch{ return null; }
+}
+
+/* ═══════════════════════════════════════════════
+   PARSERS (idénticos a v1.1)
+═══════════════════════════════════════════════ */
+function parseSimple(lines){
+  const out = [];
+  lines.forEach((line, idx) => {
+    const t = line.trim();
+    if(!t || t.startsWith(';')){ out.push({ idx, isComment:true, raw:line }); return; }
+    const leading = line.match(/^(\s*)/)[1];
+    const rest = line.slice(leading.length);
+    const m = rest.match(/^(\S+)(\s*)(.*)$/);
+    if(m){ out.push({ idx, isComment:false, leading, id:m[1], sep:m[2]||' ', alias:m[3]||'', raw:line }); }
+    else{ out.push({ idx, isComment:false, leading, id:t, sep:' ', alias:'', raw:line }); }
+  });
+  return out;
+}
+function parseFreqs(lines){
+  const out = [];
+  lines.forEach((line, idx) => {
+    const t = line.trim();
+    if(!t || t.startsWith(';')){ out.push({ idx, isComment:true, raw:line }); return; }
+    const parts = line.split(/,|\s+/).map(p=>p.trim()).filter(Boolean);
+    out.push({ idx, isComment:false, site:parts[0]||'', lcn:parts[1]||'', freq:parts[2]||'', extra:parts.slice(3).join(' '), raw:line });
+  });
+  return out;
+}
+function parseP25(lines){
+  const out = [];
+  lines.forEach((line, idx) => {
+    const t = line.trim();
+    if(!t || t.startsWith(';')){ out.push({ idx, isComment:true, raw:line }); return; }
+    const parts = line.split(/,|\s+/).map(p=>p.trim()).filter(Boolean);
+    out.push({ idx, isComment:false, site:parts[0]||'', rfss:parts[1]||'', sysid:parts[2]||'', nac:parts[3]||'', wacn:parts[4]||'', extra:parts.slice(5).join(' '), raw:line });
+  });
+  return out;
+}
+function parseSites(lines){
+  const out = [];
+  lines.forEach((line, idx) => {
+    const t = line.trim();
+    if(!t || t.startsWith(';')){ out.push({ idx, isComment:true, raw:line }); return; }
+    const parts = line.split(/,|\s+/).map(p=>p.trim()).filter(Boolean);
+    out.push({ idx, isComment:false, siteName:parts[0]||'', protocol:parts[1]||'', site:parts[2]||'', freqs:parts.slice(3), raw:line });
+  });
+  return out;
+}
+function parseByType(name, lines){
+  if(name==='DSDPlus.frequencies') return parseFreqs(lines);
+  if(name==='DSDPlus.P25data') return parseP25(lines);
+  if(name==='DSDPlus.siteLoader') return parseSites(lines);
+  return parseSimple(lines);
+}
+async function loadFileIntoSystem(sys, name){
+  const text = await readFileText(sys, name);
+  const exists = text !== null;
+  const le = (text||'').includes('\r\n') ? '\r\n' : '\n';
+  let lines = text !== null ? text.split(/\r?\n/) : [];
+  if(lines.length && lines[lines.length-1]==='') lines.pop();
+  sys.files[name] = { lines:[...lines], originalLines:[...lines], lineEnding:le, exists, dirty:false, parsed:parseByType(name, lines) };
+}
+async function loadSystemFiles(sys){
+  await Promise.all(KNOWN_FILES.map(n => loadFileIntoSystem(sys, n)));
+  sys.fileStats = {};
+  for(const name of KNOWN_FILES){ sys.fileStats[name] = await getFileStats(sys, name); }
+  if(sys.activeEventFile) sys.fileStats['__event__'] = await getFileStats(sys, sys.activeEventFile);
+}
+
+/* ═══════════════════════════════════════════════
+   PROTOCOLO / ACTIVITY PARSER
+═══════════════════════════════════════════════ */
+function detectProtocolFromLine(line){
+  if(!line) return null;
+  if(/\bNAC[=:\s]+[0-9A-Fa-f]{2,}\b/i.test(line)) return 'P25';
+  if(/\b(?:WACN|RFSS|SysID|Sys_ID)[=:\s]+[0-9A-Fa-f]+/i.test(line)) return 'P25';
+  if(/\b(?:DCC|CC|Color_?Code|Color\s+Code)[=:\s]+\d+/i.test(line)) return 'DMR';
+  if(/\bRAN[=:\s]+\d+/i.test(line)) return 'NXDN';
+  if(/\bP25\b|Phase\s*[12]|TDMA/i.test(line)) return 'P25';
+  if(/\bDMR\b|MotoTRBO/i.test(line)) return 'DMR';
+  if(/\bNXDN\b/i.test(line)) return 'NXDN';
+  if(/\bProVoice\b/i.test(line)) return 'ProVoice';
+  if(/\bEDACS\b/i.test(line)) return 'EDACS';
+  if(/\bD-?Star\b/i.test(line)) return 'D-Star';
+  return null;
+}
+function detectProtocolFromFilename(fname){
+  if(!fname) return null;
+  const fn = fname.toLowerCase();
+  if(/p25/.test(fn)) return 'P25';
+  if(/\.cc\.event/.test(fn) || /dmr/.test(fn)) return 'DMR';
+  if(/nxdn/.test(fn)) return 'NXDN';
+  if(/prov/.test(fn)) return 'ProVoice';
+  if(/edacs/.test(fn)) return 'EDACS';
+  return null;
+}
+function detectProtocolFromContext(sys, lines){
+  if(!lines || !lines.length) return detectProtocolFromFilename(sys.activeEventFile);
+  const lastSample = (lines[lines.length-1]||'').slice(0, 40);
+  const cacheKey = (sys.activeEventFile||'') + '|' + lines.length + '|' + lastSample;
+  if(sys.protocolCache.key === cacheKey) return sys.protocolCache.protocol;
+  const start = Math.max(0, lines.length - 200);
+  for(let i = lines.length - 1; i >= start; i--){
+    const p = detectProtocolFromLine(lines[i]);
+    if(p){ sys.protocolCache = { key: cacheKey, protocol: p }; return p; }
+  }
+  const fromFile = detectProtocolFromFilename(sys.activeEventFile);
+  sys.protocolCache = { key: cacheKey, protocol: fromFile };
+  return fromFile;
+}
+function extractNumber(text, fieldNames){
+  for(const field of fieldNames){
+    const f = field.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const patterns = [new RegExp('\\b' + f + '\\s*[=:]\\s*(\\d{2,})\\b', 'i'), new RegExp('\\b' + f + '\\s+(\\d{2,})\\b', 'i')];
+    for(const pat of patterns){ const m = text.match(pat); if(m) return m[1]; }
+  }
+  return null;
+}
+function extractAlias(text, idValue){
+  if(!idValue) return null;
+  const escId = idValue.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const m = text.match(new RegExp('[=:\\s]' + escId + '\\s*\\[([^\\]]+)\\]', 'i'));
+  return m ? m[1].trim() : null;
+}
+function detectEncryptionAlgorithm(line){
+  if(/\bAES[- ]?256\b/i.test(line)) return 'AES-256';
+  if(/\bAES[- ]?128\b/i.test(line)) return 'AES-128';
+  if(/\bAES\b/i.test(line)) return 'AES';
+  if(/\bDES[- ]?OFB\b/i.test(line)) return 'DES-OFB';
+  if(/\bDES[- ]?XL\b/i.test(line)) return 'DES-XL';
+  if(/\bDES\b/i.test(line)) return 'DES';
+  if(/\bADP\b/i.test(line)) return 'ADP';
+  if(/\bRC4\b/i.test(line)) return 'RC4';
+  return null;
+}
+function parseChannelActivity(line){
+  const r = { raw:line, date:null, time:null, callType:null, protocol:null, encrypted:false, emergency:false, privateCall:false, encAlgorithm:null, talkgroup:null, radio:null, target:null, channel:null, slot:null, frequency:null, nac:null, cc:null, ran:null, site:null, rfss:null, priority:null, duration:null };
+  const tm = line.match(/^\[?(\d{4}[-\/]\d{2}[-\/]\d{2})[ T](\d{2}:\d{2}:\d{2})\]?/) || line.match(/^\[?(\d{2}[-\/]\d{2}[-\/]\d{4})[ T](\d{2}:\d{2}:\d{2})\]?/);
+  if(tm){ r.date = tm[1]; r.time = tm[2]; }
+  let rest = line.replace(/\[?\d{4}[-\/]\d{2}[-\/]\d{2}[ T]\d{2}:\d{2}:\d{2}\]?\s*/, '');
+  const ctM = rest.match(/^([^;]+);/);
+  if(ctM){
+    const rawType = ctM[1].trim();
+    r.encrypted = /enc/i.test(rawType);
+    r.emergency = /emerg/i.test(rawType);
+    r.privateCall = /indiv|private|unit/i.test(rawType);
+    r.callType = rawType.replace(/^(Enc\s+|Encrypted\s+|Emerg(?:ency)?\s+)/gi, '').trim();
+  }
+  const tg = extractNumber(rest, ['TG','TGID','TALKGROUP','GROUP','GID']);
+  if(tg) r.talkgroup = { value:tg, alias:extractAlias(rest, tg) };
+  const rid = extractNumber(rest, ['RID','SRC','SOURCE','RADIO','RADIOID','FROM','SRCID']);
+  if(rid) r.radio = { value:rid, alias:extractAlias(rest, rid) };
+  const tgt = extractNumber(rest, ['TGT','TARGET','DST','DEST','TO','DSTID']);
+  if(tgt){ r.target = { value:tgt, alias:extractAlias(rest, tgt) }; r.privateCall = true; }
+  const ch = rest.match(/\b(?:Ch|Channel)[=:]\s*(?:LCN\s+)?(\d+)/i);
+  if(ch) r.channel = ch[1]; else { const lcnM = rest.match(/\bLCN[=:\s]+(\d+)\b/i); if(lcnM) r.channel = lcnM[1]; }
+  const slot = rest.match(/\b(?:Slot|TS|Timeslot)[=:\s]+(\d+)/i); if(slot) r.slot = slot[1];
+  const freq = rest.match(/\b(?:Freq|Frequency)[=:\s]+([\d.]+)/i) || rest.match(/\b(\d{3,4}\.\d{3,6})\s*MHz/i);
+  if(freq) r.frequency = freq[1];
+  const cc = rest.match(/\b(?:DCC|CC|Color_?Code|Color\s+Code)[=:\s]+(\d+)/i); if(cc) r.cc = cc[1];
+  const nac = rest.match(/\bNAC[=:\s]+([0-9A-Fa-f]+)/i); if(nac) r.nac = nac[1];
+  const ran = rest.match(/\bRAN[=:\s]+(\d+)/i); if(ran) r.ran = ran[1];
+  const site = rest.match(/\bSite[=:\s]+([A-Za-z0-9_-]+)/i); if(site) r.site = site[1];
+  const rfss = rest.match(/\bRFSS[=:\s]+([A-Za-z0-9_-]+)/i); if(rfss) r.rfss = rfss[1];
+  const prio = rest.match(/\b(?:Prio|Priority|Pri)[=:\s]+(\d+)/i); if(prio) r.priority = prio[1];
+  if(/\bEnc(?:rypted)?\b/i.test(rest) || /\bEncryption\b/i.test(rest)) r.encrypted = true;
+  if(/\bEmerg(?:ency)?\b/i.test(rest)) r.emergency = true;
+  if(r.encrypted) r.encAlgorithm = detectEncryptionAlgorithm(line) || 'ENCRYPTED';
+  const dur = rest.match(/(\d+(?:\.\d+)?)\s*s\s*$/); if(dur) r.duration = dur[1] + 's';
+  r.protocol = detectProtocolFromLine(line);
+  return r;
+}
+function matchesFilter(p, filterType){
+  if(filterType === 'all') return true;
+  if(filterType === 'clear') return !p.encrypted && !p.emergency;
+  if(filterType === 'encrypted') return p.encrypted;
+  if(filterType === 'emergency') return p.emergency;
+  if(filterType === 'private') return p.privateCall || !!p.target;
+  return true;
+}
+function getSlotKey(p){ return p.slot ? `slot${p.slot}` : 'noslot'; }
+
+function parseTimestamp(dateStr, timeStr){
+  if(!dateStr || !timeStr) return 0;
+  try{
+    const normalized = dateStr.replace(/\//g,'-');
+    const parts = normalized.split('-');
+    let y, m, d;
+    if(parts[0].length === 4){ y = parts[0]; m = parts[1]; d = parts[2]; }
+    else { d = parts[0]; m = parts[1]; y = parts[2]; }
+    return new Date(`${y}-${m}-${d}T${timeStr}`).getTime();
+  }catch{ return 0; }
+}
+
+/* ═══════════════════════════════════════════════
+   ENCONTRAR TRANSMISIONES ACTIVAS DE UN SISTEMA
+   (con dual por slot ≤5 s — igual que v1.1)
+═══════════════════════════════════════════════ */
+function findActiveTransmissions(sys){
+  const lines = sys.logCache.text ? sys.logCache.text.split(/\r?\n/).filter(l=>l.trim()) : [];
+  if(!lines.length) return [];
+  const start = Math.max(0, lines.length - 500);
+  const bySlot = new Map();
+  for(let i = lines.length - 1; i >= start; i--){
+    const line = lines[i];
+    if(!line.trim()) continue;
+    const p = parseChannelActivity(line);
+    if(!p.talkgroup && !p.radio && !p.target) continue;
+    if(!matchesFilter(p, state.filterType)) continue;
+    if(p.talkgroup && !p.talkgroup.alias){ const d = sys.files['DSDPlus.groups']; if(d) d.parsed.forEach(e=>{ if(!e.isComment && e.id===p.talkgroup.value && e.alias) p.talkgroup.alias = e.alias; }); }
+    if(p.radio && !p.radio.alias){ const d = sys.files['DSDPlus.radios']; if(d) d.parsed.forEach(e=>{ if(!e.isComment && e.id===p.radio.value && e.alias) p.radio.alias = e.alias; }); }
+    if(p.target && !p.target.alias){ const d = sys.files['DSDPlus.radios']; if(d) d.parsed.forEach(e=>{ if(!e.isComment && e.id===p.target.value && e.alias) p.target.alias = e.alias; }); }
+    if(!p.protocol) p.protocol = detectProtocolFromContext(sys, lines);
+    const ts = parseTimestamp(p.date, p.time);
+    const slotKey = getSlotKey(p);
+    if(!bySlot.has(slotKey)) bySlot.set(slotKey, { ...p, _lineIndex:i, _slotKey:slotKey, _timestamp:ts });
+    if(bySlot.has('slot1') && bySlot.has('slot2')) break;
+  }
+  const arr = [...bySlot.values()];
+  const s1 = arr.find(t=>t._slotKey==='slot1');
+  const s2 = arr.find(t=>t._slotKey==='slot2');
+  if(s1 && s2){
+    const t1 = s1._timestamp||0, t2 = s2._timestamp||0;
+    if(t1>0 && t2>0 && Math.abs(t1-t2)<=5000) return [s1, s2];
+    if(t1===0 && t2===0) return s1._lineIndex > s2._lineIndex ? [s1] : [s2];
+    if(t1===0) return [s2];
+    if(t2===0) return [s1];
+    return t1 > t2 ? [s1] : [s2];
+  }
+  if(s1) return [s1];
+  if(s2) return [s2];
+  return arr.length > 0 ? [arr[0]] : [];
+}
+
+/* ═══════════════════════════════════════════════
+   RECEPCIÓN LED/AUDIO POR CARD
+═══════════════════════════════════════════════ */
+function updateReceptionUI(){
+  const now = Date.now();
+  document.querySelectorAll('.live-widget[data-sys-id]').forEach(card => {
+    const sysId = card.dataset.sysId;
+    const slotKey = card.dataset.slot || 'noslot';
+    const sys = getSystem(sysId);
+    if(!sys) return;
+    const key = sysId + '|' + slotKey;
+    const lastRx = (sys._rxMap = sys._rxMap || new Map()).get(slotKey) || 0;
+    const receiving = (now - lastRx) < state.rxWindow;
+    card.querySelectorAll('.rx-indicator').forEach(el => el.classList.toggle('receiving', receiving));
+    card.querySelectorAll('.audio-meter').forEach(el => el.classList.toggle('active', receiving));
+  });
+}
+setInterval(updateReceptionUI, 350);
+
+/* ═══════════════════════════════════════════════
+   RENDER LIVE WIDGETS (MULTI-SISTEMA)
+═══════════════════════════════════════════════ */
+function renderLiveCard(sys, t, compact){
+  const tl = (t.callType || '').toLowerCase();
+  let typeClass = 'live-type';
+  if(t.emergency) typeClass += ' emerg';
+  else if(tl.includes('enc')) typeClass += ' enc';
+  else if(tl.includes('data') || tl.includes('pdu')) typeClass += ' data';
+  else if(t.privateCall) typeClass += ' private';
+  else if(tl.includes('call')) typeClass += ' call';
+
+  const slotHtml = t.slot ? `<span class="slot-chip" style="${getColorStyle(sys.color)}">🎰 TS ${escapeHtml(t.slot)}</span>` : '';
+  const ccChip = t.cc ? `<span class="cc-chip">🎨 CC ${escapeHtml(t.cc)}</span>` : '';
+  const protoChip = t.protocol ? `<span class="live-protocol-chip">📡 ${escapeHtml(t.protocol)}</span>` : `<span class="live-protocol-chip unknown">📡 —</span>`;
+  const encChip = t.encrypted ? `<span class="enc-algo-chip encrypted">🔒 ${escapeHtml(t.encAlgorithm || 'ENCRYPTED')}</span>` : `<span class="enc-algo-chip clear">🔓 CLEAR</span>`;
+  const sysTag = `<span class="sys-tag" style="${getColorStyle(sys.color)}"><span class="dot" style="background:${sys.color}"></span>${escapeHtml(sys.name)}</span>`;
+
+  const tgHtml = t.talkgroup ? `<div class="live-item tg"><div class="live-label">👥 Talkgroup</div><div class="live-id">TG ${escapeHtml(t.talkgroup.value)}</div>${t.talkgroup.alias?`<div class="live-alias">${escapeHtml(t.talkgroup.alias)}</div>`:'<div class="live-alias muted">— sin alias —</div>'}</div>` : '';
+  const ridHtml = t.radio ? `<div class="live-item rid"><div class="live-label">📻 Radio</div><div class="live-id">RID ${escapeHtml(t.radio.value)}</div>${t.radio.alias?`<div class="live-alias">${escapeHtml(t.radio.alias)}</div>`:'<div class="live-alias muted">— sin alias —</div>'}</div>` : '';
+  const tgtHtml = t.target ? `<div class="live-item tgt"><div class="live-label">🎯 Target</div><div class="live-id">TGT ${escapeHtml(t.target.value)}</div>${t.target.alias?`<div class="live-alias">${escapeHtml(t.target.alias)}</div>`:'<div class="live-alias muted">— sin alias —</div>'}</div>` : '';
+
+  let mainHtml;
+  if(tgHtml && ridHtml) mainHtml = tgHtml + ridHtml;
+  else if(ridHtml && tgtHtml) mainHtml = ridHtml + tgtHtml;
+  else mainHtml = tgHtml || ridHtml || tgtHtml || '<div class="live-item"><div class="live-label">Datos</div><div class="live-alias muted">—</div></div>';
+
+  const chips = [];
+  if(t.channel) chips.push(`<div class="live-chip"><div class="live-chip-label">Channel</div><div class="live-chip-value accent">${escapeHtml(t.channel)}</div></div>`);
+  if(t.frequency){ const fv = /^\d+(\.\d+)?$/.test(t.frequency) ? t.frequency+' MHz' : t.frequency;
+    chips.push(`<div class="live-chip"><div class="live-chip-label">Frecuencia</div><div class="live-chip-value accent">${escapeHtml(fv)}</div></div>`); }
+  if(t.nac) chips.push(`<div class="live-chip"><div class="live-chip-label">NAC</div><div class="live-chip-value warning">${escapeHtml(t.nac)}</div></div>`);
+  if(t.ran) chips.push(`<div class="live-chip"><div class="live-chip-label">RAN</div><div class="live-chip-value warning">${escapeHtml(t.ran)}</div></div>`);
+  if(t.site) chips.push(`<div class="live-chip"><div class="live-chip-label">Site</div><div class="live-chip-value purple">${escapeHtml(t.site)}</div></div>`);
+  if(t.rfss) chips.push(`<div class="live-chip"><div class="live-chip-label">RFSS</div><div class="live-chip-value purple">${escapeHtml(t.rfss)}</div></div>`);
+  if(t.priority) chips.push(`<div class="live-chip"><div class="live-chip-label">Priority</div><div class="live-chip-value">${escapeHtml(t.priority)}</div></div>`);
+  if(t.duration) chips.push(`<div class="live-chip"><div class="live-chip-label">Duration</div><div class="live-chip-value success">${escapeHtml(t.duration)}</div></div>`);
+
+  return `
+    <div class="live-widget${compact?' compact':''}" data-sys-id="${sys.id}" data-slot="${t._slotKey}" style="border-color:${sys.color}">
+      <div class="live-header">
+        <span class="live-badge"><span class="live-dot-red"></span> EN VIVO</span>
+        ${sysTag}
+        <span class="rx-indicator"><span class="rx-led"></span> RX</span>
+        <span class="audio-meter"><span class="audio-bar"></span><span class="audio-bar"></span><span class="audio-bar"></span><span class="audio-bar"></span><span class="audio-bar"></span><span class="audio-bar"></span></span>
+        ${slotHtml}
+        <span class="live-time">${escapeHtml(t.time || '—')}${t.date ? ' · ' + escapeHtml(t.date) : ''}</span>
+        ${t.callType ? `<span class="${typeClass}">${escapeHtml(t.callType)}</span>` : ''}
+        ${protoChip}${ccChip}${encChip}
+      </div>
+      <div class="live-main">${mainHtml}</div>
+      ${chips.length ? `<div class="live-fields">${chips.join('')}</div>` : ''}
+      <div class="live-raw">${escapeHtml(t.raw)}</div>
+    </div>`;
+}
+
+async function renderLiveWidgets(){
+  const container = document.getElementById('liveWidgets');
+  if(!container) return;
+
+  if(state.systems.length === 0){
+    container.className = 'live-widgets-container';
+    container.innerHTML = `<div class="live-widget empty"><div class="empty-state-content">
+      <div class="empty-title">🔴 Sin sistemas conectados</div>
+      <div class="empty-desc">Pulsa <strong>➕ Añadir sistema</strong> para conectar tu primera carpeta DSDPlus.</div>
+    </div></div>`;
+    return;
+  }
+
+  const activeSys = getActiveSystems();
+  if(activeSys.length === 0){
+    container.className = 'live-widgets-container';
+    container.innerHTML = `<div class="live-widget empty"><div class="empty-state-content">
+      <div class="empty-title">⏸️ Todos los sistemas desactivados</div>
+      <div class="empty-desc">Activa al menos un sistema en la barra superior.</div>
+    </div></div>`;
+    return;
+  }
+
+  // Recoger hasta 4 transmisiones de todos los sistemas activos
+  const cards = [];
+  for(const sys of activeSys){
+    const transmissions = findActiveTransmissions(sys);
+    for(const t of transmissions){
+      cards.push({ sys, t });
+    }
+  }
+
+  if(cards.length === 0){
+    // Ningún sistema tiene transmisión reciente → mostrar last-known de cada
+    const lastCards = [];
+    for(const sys of activeSys){
+      const lines = sys.logCache.text ? sys.logCache.text.split(/\r?\n/).filter(l=>l.trim()) : [];
+      const last = findLastTransmissionAny(sys, lines);
+      if(last) lastCards.push({ sys, t: last });
+    }
+    if(lastCards.length === 0){
+      container.className = 'live-widgets-container';
+      container.innerHTML = `<div class="live-widget empty"><div class="empty-state-content">
+        <div class="empty-title">⏳ Esperando transmisión…</div>
+        <div class="empty-desc">${activeSys.length} sistema(s) activo(s). Sin transmisiones recientes.</div>
+      </div></div>`;
+      return;
+    }
+    container.className = 'live-widgets-container' + (lastCards.length > 1 ? ' multi' : '');
+    container.innerHTML = lastCards.slice(0, 4).map(c => renderLiveCard(c.sys, c.t, lastCards.length > 1)).join('');
+    return;
+  }
+
+  // Tenemos cards activas → mostrar hasta 4
+  container.className = 'live-widgets-container' + (cards.length > 1 ? ' multi' : '');
+  container.innerHTML = cards.slice(0, 4).map(c => renderLiveCard(c.sys, c.t, cards.length > 1)).join('');
+
+  // Pulse + RX por cada card
+  cards.forEach(c => {
+    const sys = c.sys;
+    const slotKey = c.t._slotKey;
+    const key = sys.id + '|' + slotKey;
+    const lastRaw = sys.lastLiveRawBySlot.get(slotKey);
+    if(lastRaw !== c.t.raw){
+      sys.lastLiveRawBySlot.set(slotKey, c.t.raw);
+      sys._rxMap = sys._rxMap || new Map();
+      sys._rxMap.set(slotKey, Date.now());
+      const card = container.querySelector(`.live-widget[data-sys-id="${sys.id}"][data-slot="${slotKey}"]`);
+      if(card){ card.classList.remove('pulse'); void card.offsetWidth; card.classList.add('pulse'); }
+    }
+  });
+  updateReceptionUI();
+
+  // Historial combinado
+  renderLiveHistory();
+}
+
+function findLastTransmissionAny(sys, lines){
+  if(!lines || !lines.length) return null;
+  const start = Math.max(0, lines.length - 500);
+  for(let i = lines.length - 1; i >= start; i--){
+    const p = parseChannelActivity(lines[i]);
+    if(!p.talkgroup && !p.radio && !p.target) continue;
+    if(!matchesFilter(p, state.filterType)) continue;
+    // Enriquecer con alias del sistema
+    const g = sys.files['DSDPlus.groups'], r = sys.files['DSDPlus.radios'];
+    if(p.talkgroup && !p.talkgroup.alias && g) g.parsed.forEach(e=>{ if(!e.isComment && e.id===p.talkgroup.value && e.alias) p.talkgroup.alias = e.alias; });
+    if(p.radio && !p.radio.alias && r) r.parsed.forEach(e=>{ if(!e.isComment && e.id===p.radio.value && e.alias) p.radio.alias = e.alias; });
+    if(p.target && !p.target.alias && r) r.parsed.forEach(e=>{ if(!e.isComment && e.id===p.target.value && e.alias) p.target.alias = e.alias; });
+    if(!p.protocol) p.protocol = detectProtocolFromContext(sys, lines);
+    p._slotKey = getSlotKey(p);
+    p._timestamp = parseTimestamp(p.date, p.time);
+    return p;
+  }
+  return null;
+}
+
+function renderLiveHistory(){
+  const history = document.getElementById('liveHistory');
+  if(!history) return;
+  const items = [];
+  for(const sys of getActiveSystems()){
+    const lines = sys.logCache.text ? sys.logCache.text.split(/\r?\n/).filter(l=>l.trim()) : [];
+    const start = Math.max(0, lines.length - 300);
+    for(let i = lines.length - 1; i >= start && items.length < 40; i--){
+      const p = parseChannelActivity(lines[i]);
+      if(!p.talkgroup && !p.radio && !p.target) continue;
+      if(!matchesFilter(p, state.filterType)) continue;
+      items.push({
+        sys, time:p.time||'', tg:p.talkgroup?.value||null, rid:p.radio?.value||null,
+        ts: parseTimestamp(p.date, p.time),
+      });
+    }
+  }
+  items.sort((a,b)=>b.ts - a.ts);
+  history.innerHTML = items.slice(0, 12).map((r,i) => `
+    <div class="live-history-item ${i===0?'current':''}">
+      <span class="sys-pill" style="${getColorStyle(r.sys.color)}"><span class="dot" style="background:${r.sys.color}"></span>${escapeHtml(r.sys.name)}</span>
+      <span class="hist-time">${escapeHtml(r.time||'—')}</span>
+      ${r.tg ? `<span class="hist-tag tg">TG ${escapeHtml(r.tg)}</span>` : ''}
+      ${r.rid ? `<span class="hist-tag rid">RID ${escapeHtml(r.rid)}</span>` : ''}
+    </div>`).join('');
+}
+
+/* ═══════════════════════════════════════════════
+   TABLAS COMBINADAS
+═══════════════════════════════════════════════ */
+function renderMergedTable(fileName){
+  const container = document.getElementById('table-'+fileName);
+  if(!container) return;
+  const activeSys = getActiveSystems();
+  const rows = [];
+  for(const sys of activeSys){
+    const data = sys.files[fileName];
+    if(!data) continue;
+    const entries = [...data.parsed].reverse().filter(e=>!e.isComment);
+    for(const e of entries){
+      rows.push({ sys, e });
+    }
+  }
+
+  if(rows.length === 0){
+    container.innerHTML = `<div class="empty-msg">Sin datos. Pulsa "➕ Añadir" para agregar una entrada.</div>`;
+    updateStatusBadges(fileName); applyTableFilter(fileName); return;
+  }
+
+  const isRadio = fileName==='DSDPlus.radios';
+  const idLabel = isRadio ? 'RID' : (fileName==='DSDPlus.groups' ? 'TGID' : (fileName==='DSDPlus.networks' ? 'ID' : 'Sitio'));
+
+  let theadHtml = '';
+  let rowsHtml = '';
+
+  if(fileName==='DSDPlus.frequencies'){
+    theadHtml = `<thead><tr><th>Sistema</th><th>#</th><th>Sitio</th><th>LCN</th><th>Frecuencia</th><th>Extra</th><th>Acciones</th></tr></thead>`;
+    rowsHtml = rows.map(({sys, e}) => `
+      <tr>
+        <td><span class="sys-pill" style="${getColorStyle(sys.color)}"><span class="dot" style="background:${sys.color}"></span>${escapeHtml(sys.name)}</span></td>
+        <td class="row-num">${e.idx+1}</td>
+        <td><code>${escapeHtml(e.site)}</code></td>
+        <td>${escapeHtml(e.lcn)}</td>
+        <td><strong style="color:var(--accent)">${escapeHtml(e.freq)}</strong></td>
+        <td style="color:var(--muted);font-size:.78rem">${escapeHtml(e.extra)}</td>
+        <td style="width:90px">
+          <button class="row-action edit-btn" data-sys-id="${sys.id}" data-file="${fileName}" data-idx="${e.idx}">✏️</button>
+          <button class="row-action delete-btn" data-sys-id="${sys.id}" data-file="${fileName}" data-idx="${e.idx}">🗑️</button>
+        </td>
+      </tr>`).join('');
+  } else if(fileName==='DSDPlus.P25data'){
+    theadHtml = `<thead><tr><th>Sistema</th><th>#</th><th>Sitio</th><th>RFSS</th><th>SysID</th><th>NAC</th><th>WACN</th><th>Acciones</th></tr></thead>`;
+    rowsHtml = rows.map(({sys, e}) => `
+      <tr>
+        <td><span class="sys-pill" style="${getColorStyle(sys.color)}"><span class="dot" style="background:${sys.color}"></span>${escapeHtml(sys.name)}</span></td>
+        <td class="row-num">${e.idx+1}</td>
+        <td><code>${escapeHtml(e.site)}</code></td>
+        <td>${escapeHtml(e.rfss)}</td>
+        <td style="color:var(--accent)">${escapeHtml(e.sysid)}</td>
+        <td style="color:var(--warning)">${escapeHtml(e.nac)}</td>
+        <td style="color:var(--purple)">${escapeHtml(e.wacn)}</td>
+        <td style="width:90px">
+          <button class="row-action edit-btn" data-sys-id="${sys.id}" data-file="${fileName}" data-idx="${e.idx}">✏️</button>
+          <button class="row-action delete-btn" data-sys-id="${sys.id}" data-file="${fileName}" data-idx="${e.idx}">🗑️</button>
+        </td>
+      </tr>`).join('');
+  } else if(fileName==='DSDPlus.siteLoader'){
+    theadHtml = `<thead><tr><th>Sistema</th><th>#</th><th>Sitio</th><th>Protocolo</th><th>Site ID</th><th>Frecuencias</th><th>Acciones</th></tr></thead>`;
+    rowsHtml = rows.map(({sys, e}) => `
+      <tr>
+        <td><span class="sys-pill" style="${getColorStyle(sys.color)}"><span class="dot" style="background:${sys.color}"></span>${escapeHtml(sys.name)}</span></td>
+        <td class="row-num">${e.idx+1}</td>
+        <td><strong>${escapeHtml(e.siteName)}</strong></td>
+        <td>${escapeHtml(e.protocol||'—')}</td>
+        <td><code>${escapeHtml(e.site)}</code></td>
+        <td style="color:var(--muted);font-size:.8rem">${escapeHtml(e.freqs.join(' · '))}</td>
+        <td style="width:90px">
+          <button class="row-action edit-btn" data-sys-id="${sys.id}" data-file="${fileName}" data-idx="${e.idx}">✏️</button>
+          <button class="row-action delete-btn" data-sys-id="${sys.id}" data-file="${fileName}" data-idx="${e.idx}">🗑️</button>
+        </td>
+      </tr>`).join('');
+  } else {
+    // radios/groups/networks
+    const aliasLabel = isRadio ? 'Alias' : 'Nombre';
+    theadHtml = `<thead><tr><th>Sistema</th><th>#</th><th>${idLabel}</th><th>${aliasLabel}</th><th>Acciones</th></tr></thead>`;
+    rowsHtml = rows.map(({sys, e}) => `
+      <tr>
+        <td><span class="sys-pill" style="${getColorStyle(sys.color)}"><span class="dot" style="background:${sys.color}"></span>${escapeHtml(sys.name)}</span></td>
+        <td class="row-num">${e.idx+1}</td>
+        <td><code>${escapeHtml(e.id)}</code></td>
+        <td>${e.alias ? escapeHtml(e.alias) : '<span style="color:#64748b;font-style:italic">— sin alias —</span>'}</td>
+        <td style="width:90px">
+          <button class="row-action edit-btn" data-sys-id="${sys.id}" data-file="${fileName}" data-idx="${e.idx}">✏️</button>
+          <button class="row-action delete-btn" data-sys-id="${sys.id}" data-file="${fileName}" data-idx="${e.idx}">🗑️</button>
+        </td>
+      </tr>`).join('');
+  }
+
+  container.innerHTML = `<table class="data-table">${theadHtml}<tbody>${rowsHtml}</tbody></table>`;
+  bindRowActions(container, fileName);
+  updateStatusBadges(fileName);
+  applyTableFilter(fileName);
+}
+
+function bindRowActions(container, fileName){
+  container.querySelectorAll('.edit-btn').forEach(btn=>{
+    btn.addEventListener('click', ()=>{
+      const sys = getSystem(btn.dataset.sysId);
+      if(sys) openEditModal(sys, btn.dataset.file, +btn.dataset.idx);
+    });
+  });
+  container.querySelectorAll('.delete-btn').forEach(btn=>{
+    btn.addEventListener('click', ()=>{
+      const sys = getSystem(btn.dataset.sysId);
+      if(!sys) return;
+      const idx = +btn.dataset.idx;
+      const data = sys.files[fileName];
+      if(!data) return;
+      if(!confirm(`¿Eliminar la entrada #${idx+1} de ${sys.name}?`)) return;
+      data.lines.splice(idx,1);
+      data.parsed = parseByType(fileName, data.lines);
+      data.dirty = true;
+      renderTable(fileName); updateStatusBadges(fileName);
+    });
+  });
+}
+
+function updateStatusBadges(fileName){
+  const activeSys = getActiveSystems();
+  const dirty = activeSys.some(s => s.files[fileName]?.dirty);
+  // Buscamos el badge de la sección (no hay uno por sistema, sino uno general)
+  // No hace falta badge individual, usamos botón habilitado si hay dirty
+  const saveBtn = document.querySelector(`[data-save="${fileName}"]`);
+  if(saveBtn) saveBtn.disabled = !dirty;
+}
+
+function renderTable(fileName){ renderMergedTable(fileName); }
+function renderAllTables(){ KNOWN_FILES.forEach(renderMergedTable); }
+
+/* ═══════════════════════════════════════════════
+   BÚSQUEDA (funciona en la tabla combinada)
+═══════════════════════════════════════════════ */
+function applyTableFilter(name){
+  const inp = document.querySelector(`.search-input[data-search="${name}"]`);
+  const q = (inp?.value || '').toLowerCase().trim();
+  const table = document.querySelector(`#table-${name} table`);
+  if(!table) return;
+  let visible = 0, total = 0;
+  table.querySelectorAll('tbody tr').forEach(row=>{
+    total++;
+    const match = !q || row.textContent.toLowerCase().includes(q);
+    row.style.display = match ? '' : 'none';
+    if(match) visible++;
+  });
+  const counter = document.getElementById('count-' + name);
+  if(counter){
+    counter.textContent = q ? `${visible}/${total}` : `${total}`;
+    counter.style.color = (q && visible < total) ? 'var(--warning)' : 'var(--accent)';
+  }
+}
+
+/* ═══════════════════════════════════════════════
+   MODAL ADD/EDIT (con sistema)
+═══════════════════════════════════════════════ */
+function openAddModal(fileName){
+  const schema = MODAL_SCHEMA[fileName];
+  if(!schema) return;
+  const activeSys = getActiveSystems();
+  if(activeSys.length === 0){ showToast('No hay sistemas activos', 'warning'); return; }
+
+  state.entryModalContext = { mode:'add', fileName, editIdx:null, sys:activeSys[0] };
+  document.getElementById('entryModalTitle').textContent = '➕ Agregar entrada';
+  document.getElementById('entryModalSystemInfo').innerHTML = `
+    <div class="form-field">
+      <label>Sistema destino</label>
+      <select id="entrySysSelect">
+        ${activeSys.map(s => `<option value="${s.id}">${escapeHtml(s.name)}</option>`).join('')}
+      </select>
+    </div>`;
+  document.getElementById('entrySysSelect').addEventListener('change', (e)=>{
+    state.entryModalContext.sys = getSystem(e.target.value);
+  });
+
+  document.getElementById('entryModalFields').innerHTML = schema.map(f=>`
+    <div class="form-field">
+      <label for="field-${f.key}">${escapeHtml(f.label)}${f.required?'<span class="req">*</span>':''}</label>
+      <input type="text" id="field-${f.key}" data-key="${f.key}" placeholder="${escapeHtml(f.placeholder||'')}" autocomplete="off">
+    </div>`).join('');
+  document.getElementById('entryModalFields').querySelectorAll('input').forEach(inp=>{
+    inp.addEventListener('input', updateEntryPreview);
+  });
+  updateEntryPreview();
+  document.getElementById('entryModal').classList.add('show');
+  setTimeout(()=>{ const first = document.querySelector('#entryModalFields input'); if(first) first.focus(); }, 100);
+}
+
+function openEditModal(sys, fileName, idx){
+  const data = sys.files[fileName]; if(!data) return;
+  const entry = data.parsed.find(x=>x.idx===idx);
+  if(!entry || entry.isComment) return;
+  const schema = MODAL_SCHEMA[fileName];
+  if(!schema) return;
+  state.entryModalContext = { mode:'edit', fileName, editIdx:idx, sys };
+  document.getElementById('entryModalTitle').textContent = '✏️ Editar entrada';
+  document.getElementById('entryModalSystemInfo').innerHTML = `<div style="display:flex;align-items:center;gap:.4rem;font-size:.82rem">Sistema: <span class="sys-pill" style="${getColorStyle(sys.color)}"><span class="dot" style="background:${sys.color}"></span>${escapeHtml(sys.name)}</span></div>`;
+  const values = getFieldsFromEntry(fileName, entry);
+  document.getElementById('entryModalFields').innerHTML = schema.map(f=>`
+    <div class="form-field">
+      <label for="field-${f.key}">${escapeHtml(f.label)}${f.required?'<span class="req">*</span>':''}</label>
+      <input type="text" id="field-${f.key}" data-key="${f.key}" placeholder="${escapeHtml(f.placeholder||'')}" value="${escapeHtml(values[f.key]||'')}" autocomplete="off">
+    </div>`).join('');
+  document.getElementById('entryModalFields').querySelectorAll('input').forEach(inp=>{ inp.addEventListener('input', updateEntryPreview); });
+  updateEntryPreview();
+  document.getElementById('entryModal').classList.add('show');
+  setTimeout(()=>{ const first = document.querySelector('#entryModalFields input'); if(first){ first.focus(); first.select(); } }, 100);
+}
+
+function closeEntryModal(){ document.getElementById('entryModal').classList.remove('show'); state.entryModalContext = null; }
+
+function updateEntryPreview(){
+  const ctx = state.entryModalContext; if(!ctx) return;
+  const fields = {};
+  document.getElementById('entryModalFields').querySelectorAll('input').forEach(inp=>{ fields[inp.dataset.key] = inp.value.trim(); });
+  const line = buildLineFromFields(ctx.fileName, fields);
+  document.getElementById('entryModalPreview').innerHTML = `<strong>Vista previa:</strong><div class="preview-line">${escapeHtml(line)||'<em style="color:#64748b">(vacío)</em>'}</div>`;
+}
+
+function getFieldsFromEntry(fileName, entry){
+  if(fileName === 'DSDPlus.frequencies') return { site: entry.site, lcn: entry.lcn, freq: entry.freq, extra: entry.extra };
+  if(fileName === 'DSDPlus.P25data') return { site: entry.site, rfss: entry.rfss, sysid: entry.sysid, nac: entry.nac, wacn: entry.wacn, extra: entry.extra };
+  if(fileName === 'DSDPlus.siteLoader') return { siteName: entry.siteName, protocol: entry.protocol, site: entry.site, freqs: (entry.freqs||[]).join(', ') };
+  return { id: entry.id, alias: entry.alias };
+}
+
+function buildLineFromFields(fileName, fields){
+  const ctx = state.entryModalContext;
+  const template = ctx?.sys.files[fileName]?.parsed.find(p => !p.isComment && p.raw);
+  if(fileName === 'DSDPlus.frequencies'){
+    const sep = template && /,/.test(template.raw) ? ',' : ' ';
+    return [fields.site, fields.lcn, fields.freq, fields.extra].filter(x=>x).join(sep);
+  }
+  if(fileName === 'DSDPlus.P25data'){
+    const sep = template && /,/.test(template.raw) ? ',' : ' ';
+    return [fields.site, fields.rfss, fields.sysid, fields.nac, fields.wacn, fields.extra].filter(x=>x).join(sep);
+  }
+  if(fileName === 'DSDPlus.siteLoader'){
+    const sep = template && /,/.test(template.raw) ? ',' : ' ';
+    const freqs = (fields.freqs || '').split(/[, ]+/).filter(x=>x);
+    return [fields.siteName, fields.protocol, fields.site, ...freqs].filter(x=>x).join(sep);
+  }
+  const sep = template?.sep || ' ';
+  const id = fields.id || '';
+  const alias = fields.alias || '';
+  return alias ? (id + sep + alias) : id;
+}
+
+function saveEntryModal(){
+  const ctx = state.entryModalContext; if(!ctx) return;
+  const { mode, fileName, editIdx, sys } = ctx;
+  const data = sys.files[fileName]; if(!data) return;
+  const schema = MODAL_SCHEMA[fileName];
+  const fields = {};
+  document.getElementById('entryModalFields').querySelectorAll('input').forEach(inp=>{ fields[inp.dataset.key] = inp.value.trim(); });
+  for(const f of schema){ if(f.required && !fields[f.key]){ alert('El campo "' + f.label + '" es obligatorio'); return; } }
+  if(mode === 'add'){
+    data.lines.push(buildLineFromFields(fileName, fields));
+    data.parsed = parseByType(fileName, data.lines);
+    data.dirty = true;
+    showToast(`✅ Entrada agregada a ${sys.name}`, 'success');
+  } else {
+    data.lines[editIdx] = buildLineFromFields(fileName, fields);
+    data.parsed = parseByType(fileName, data.lines);
+    data.dirty = true;
+    showToast(`✅ Entrada actualizada en ${sys.name}`, 'success');
+  }
+  renderTable(fileName); updateStatusBadges(fileName); applyTableFilter(fileName);
+  closeEntryModal();
+}
+
+/* ═══════════════════════════════════════════════
+   PANEL / FEED / CHARTS (global)
+═══════════════════════════════════════════════ */
+async function renderPanel(){
+  const activeSys = getActiveSystems();
+  document.getElementById('totalSystems').textContent = activeSys.length + ' / ' + state.systems.length;
+
+  let totalEvents = 0, totalRadios = 0, totalGroups = 0, totalNetworks = 0, totalFreqs = 0;
+  for(const sys of activeSys){
+    totalEvents += sys.logCache.text ? sys.logCache.text.split(/\r?\n/).filter(l=>l.trim()).length : 0;
+    totalRadios += sys.files['DSDPlus.radios']?.parsed.filter(e=>!e.isComment && e.id).length || 0;
+    totalGroups += sys.files['DSDPlus.groups']?.parsed.filter(e=>!e.isComment && e.id).length || 0;
+    totalNetworks += sys.files['DSDPlus.networks']?.parsed.filter(e=>!e.isComment && e.id).length || 0;
+    totalFreqs += sys.files['DSDPlus.frequencies']?.parsed.filter(e=>!e.isComment).length || 0;
+  }
+  document.getElementById('totalEvents').textContent = totalEvents.toLocaleString();
+  document.getElementById('totalRadios').textContent = totalRadios;
+  document.getElementById('totalGroups').textContent = totalGroups;
+  document.getElementById('totalNetworks').textContent = totalNetworks;
+  document.getElementById('totalFreqs').textContent = totalFreqs;
+
+  // Feed + chart data
+  const tgEntries = []; // {label, count, color}
+  const ridEntries = [];
+  const tgCounts = new Map(); // key = sysId|tg
+  const ridCounts = new Map();
+  const recent = [];
+
+  for(const sys of activeSys){
+    const lines = sys.logCache.text ? sys.logCache.text.split(/\r?\n/).filter(l=>l.trim()) : [];
+    const g = sys.files['DSDPlus.groups'], r = sys.files['DSDPlus.radios'];
+    const tgAliasMap = new Map(), ridAliasMap = new Map();
+    if(g) g.parsed.forEach(e=>{ if(!e.isComment && e.id && e.alias) tgAliasMap.set(e.id, e.alias); });
+    if(r) r.parsed.forEach(e=>{ if(!e.isComment && e.id && e.alias) ridAliasMap.set(e.id, e.alias); });
+
+    lines.forEach(line=>{
+      const p = parseChannelActivity(line);
+      if(!p.talkgroup && !p.radio && !p.target) return;
+      if(!matchesFilter(p, state.filterType)) return;
+      if(p.talkgroup){
+        const k = sys.id + '|' + p.talkgroup.value;
+        if(!tgCounts.has(k)) tgCounts.set(k, { tg:p.talkgroup.value, alias:tgAliasMap.get(p.talkgroup.value)||null, sys, count:0 });
+        tgCounts.get(k).count++;
+      }
+      if(p.radio){
+        const k = sys.id + '|' + p.radio.value;
+        if(!ridCounts.has(k)) ridCounts.set(k, { rid:p.radio.value, alias:ridAliasMap.get(p.radio.value)||null, sys, count:0 });
+        ridCounts.get(k).count++;
+      }
+      const tm = line.match(/^(\d{4}[-\/]\d{2}[-\/]\d{2})[ T](\d{2}:\d{2}:\d{2})/);
+      let cat = 'normal';
+      if(p.emergency) cat = 'emerg'; else if(p.encrypted) cat = 'enc'; else if(p.privateCall || p.target) cat = 'private';
+      recent.push({
+        sys, time:tm?tm[2]:'', cat,
+        ts: parseTimestamp(p.date, p.time),
+        type: p.callType || (p.emergency?'Emergency':p.encrypted?'Encrypted':p.privateCall?'Private':'Call'),
+        tg: p.talkgroup?.value || null, tgAlias: p.talkgroup ? tgAliasMap.get(p.talkgroup.value) : null,
+        rid: p.radio?.value || null, ridAlias: p.radio ? ridAliasMap.get(p.radio.value) : null,
+      });
+    });
+  }
+
+  const feed = document.getElementById('recentFeed');
+  if(!recent.length){ feed.innerHTML = `<div class="empty-msg">Sin actividad.</div>`; }
+  else{
+    recent.sort((a,b)=>b.ts - a.ts);
+    feed.innerHTML = recent.slice(0, 30).map(r=>`
+      <div class="activity-item">
+        <span class="sys-pill" style="${getColorStyle(r.sys.color)}"><span class="dot" style="background:${r.sys.color}"></span>${escapeHtml(r.sys.name)}</span>
+        <span class="time">${r.time||'—'}</span>
+        <span class="type ${r.cat==='emerg'?'emerg':r.cat==='enc'?'enc':r.cat==='private'?'private':''}">${escapeHtml(r.type)}</span>
+        ${r.tg?`<span class="tg-tag">TG ${escapeHtml(r.tg)}</span>${r.tgAlias?`<span class="alias">${escapeHtml(r.tgAlias)}</span>`:''}`:''}
+        ${r.rid?`<span class="rid-tag">RID ${escapeHtml(r.rid)}</span>${r.ridAlias?`<span class="alias">${escapeHtml(r.ridAlias)}</span>`:''}`:''}
+      </div>`).join('');
+  }
+
+  // Chart TG
+  const tgArr = [...tgCounts.values()].sort((a,b)=>b.count-a.count).slice(0,10);
+  const tgLabels = tgArr.map(t => `${t.tg}${t.alias?' ('+t.alias.slice(0,10)+')':''} [${t.sys.name.slice(0,6)}]`);
+  const tgData = tgArr.map(t => t.count);
+  const tgColors = tgArr.map(t => t.sys.color);
+  if(state.tgChart) state.tgChart.destroy();
+  state.tgChart = new Chart(document.getElementById('tgChart'),{
+    type:'bar', data:{ labels:tgLabels, datasets:[{ label:'Llamadas', data:tgData, backgroundColor:tgColors.map(c=>c+'aa'), borderColor:tgColors, borderWidth:1, borderRadius:4 }]},
+    options:{ responsive:true, maintainAspectRatio:false, plugins:{legend:{display:false}},
+      scales:{ x:{ticks:{color:'#94a3b8',font:{size:9}},grid:{color:'#334155'}}, y:{beginAtZero:true,ticks:{color:'#94a3b8'},grid:{color:'#334155'}}}}
+  });
+
+  const ridArr = [...ridCounts.values()].sort((a,b)=>b.count-a.count).slice(0,10);
+  const ridLabels = ridArr.map(t => `${t.rid}${t.alias?' ('+t.alias.slice(0,10)+')':''} [${t.sys.name.slice(0,6)}]`);
+  const ridData = ridArr.map(t => t.count);
+  const ridColors = ridArr.map(t => t.sys.color);
+  if(state.ridChart) state.ridChart.destroy();
+  state.ridChart = new Chart(document.getElementById('ridChart'),{
+    type:'bar', data:{ labels:ridLabels, datasets:[{ label:'Transmisiones', data:ridData, backgroundColor:ridColors.map(c=>c+'aa'), borderColor:ridColors, borderWidth:1, borderRadius:4 }]},
+    options:{ responsive:true, maintainAspectRatio:false, plugins:{legend:{display:false}},
+      scales:{ x:{ticks:{color:'#94a3b8',font:{size:9}},grid:{color:'#334155'}}, y:{beginAtZero:true,ticks:{color:'#94a3b8'},grid:{color:'#334155'}}}}
+  });
+}
+
+/* ═══════════════════════════════════════════════
+   FILTRO TIPO
+═══════════════════════════════════════════════ */
+function setFilter(filterType){
+  state.filterType = filterType;
+  document.querySelectorAll('#typeFilter .filter-btn').forEach(b=>b.classList.toggle('active', b.dataset.filter === filterType));
+  refreshAll();
+}
+async function updateFilterCounts(){
+  let clear=0, enc=0, emerg=0, priv=0;
+  for(const sys of getActiveSystems()){
+    const lines = sys.logCache.text ? sys.logCache.text.split(/\r?\n/).filter(l=>l.trim()) : [];
+    const start = Math.max(0, lines.length - 500);
+    for(let i = lines.length - 1; i >= start; i--){
+      const p = parseChannelActivity(lines[i]);
+      if(!p.talkgroup && !p.radio && !p.target) continue;
+      if(p.emergency) emerg++;
+      else if(p.encrypted) enc++;
+      else if(p.privateCall || p.target) priv++;
+      else clear++;
+    }
+  }
+  ['all','clear','encrypted','emergency','private'].forEach(k=>{
+    const el = document.getElementById('cnt-'+k);
+    if(el) el.textContent = { all:clear+enc+emerg+priv, clear, encrypted:enc, emergency:emerg, private:priv }[k];
+  });
+}
+
+/* ═══════════════════════════════════════════════
+   EVENT LOG (combinado o por sistema)
+═══════════════════════════════════════════════ */
+async function refreshEventLog(){
+  const viewer = document.getElementById('logViewer');
+  if(!viewer) return;
+  const sysFilter = document.getElementById('eventSystemFilter')?.value || '__all__';
+  const activeSys = sysFilter === '__all__' ? getActiveSystems() : [getSystem(sysFilter)].filter(Boolean);
+  if(activeSys.length === 0){ viewer.innerHTML = '<div class="empty-msg">Sin sistemas activos.</div>'; return; }
+
+  const allLines = [];
+  for(const sys of activeSys){
+    const text = await readEventLogCached(sys);
+    if(!text) continue;
+    const lines = text.split(/\r?\n/).filter(l=>l.trim());
+    const start = Math.max(0, lines.length - 500);
+    for(let i = start; i < lines.length; i++) allLines.push({ sys, line: lines[i] });
+  }
+  if(allLines.length === 0){ viewer.innerHTML = '<div class="empty-msg">Sin eventos.</div>'; return; }
+
+  viewer.innerHTML = allLines.reverse().slice(0, 500).map(({sys, line})=>`
+    <div class="log-line" style="border-left:2px solid ${sys.color};padding-left:.4rem;margin-bottom:1px">
+      <span class="sys-pill" style="${getColorStyle(sys.color)}"><span class="dot" style="background:${sys.color}"></span>${escapeHtml(sys.name.slice(0,8))}</span>
+      ${formatEventLine(line, sys)}
+    </div>`).join('');
+  if(document.getElementById('autoScroll').checked){ viewer.scrollTop = 0; }
+}
+
+function formatEventLine(line, sys){
+  const g = sys.files['DSDPlus.groups'], r = sys.files['DSDPlus.radios'];
+  const tgMap = new Map(), ridMap = new Map();
+  if(g) g.parsed.forEach(e=>{ if(!e.isComment && e.id && e.alias) tgMap.set(e.id, e.alias); });
+  if(r) r.parsed.forEach(e=>{ if(!e.isComment && e.id && e.alias) ridMap.set(e.id, e.alias); });
+  let html = escapeHtml(line);
+  html = html.replace(/^(\d{4}[-\/]\d{2}[-\/]\d{2}[ T]\d{2}:\d{2}:\d{2})/, '<span class="ts">$1</span>');
+  html = html.replace(/\b(TG|TGID|Talkgroup)[=:\s#]*(\d{3,})\b/gi, (m,pre,id)=>{
+    const a = tgMap.get(id); return a ? `<span class="tg">${pre} ${id}</span> <em>${escapeHtml(a)}</em>` : `<span class="tg">${pre} ${id}</span>`;
+  });
+  html = html.replace(/\b(RID|Radio\s*ID)[=:\s#]*(\d{3,})\b/gi, (m,pre,id)=>{
+    const a = ridMap.get(id); return a ? `<span class="rid">${pre} ${id}</span> <em>${escapeHtml(a)}</em>` : `<span class="rid">${pre} ${id}</span>`;
+  });
+  return html;
+}
+
+/* ═══════════════════════════════════════════════
+   WATCHERS
+═══════════════════════════════════════════════ */
+async function checkSystem(sys){
+  if(!sys.dirHandle) return false;
+  let changedEventFile = false;
+  const prevNames = sys.eventFiles.map(f=>f.name).join('|');
+  await discoverEventFiles(sys);
+  const nowNames = sys.eventFiles.map(f=>f.name).join('|');
+  if(prevNames !== nowNames){
+    if(sys.eventMode === '__auto__'){
+      const newActive = pickActiveEventFile(sys);
+      if(newActive !== sys.activeEventFile) changedEventFile = true;
+    }
+  }
+  if(sys.eventMode === '__auto__'){
+    const prevActive = sys.activeEventFile;
+    pickActiveEventFile(sys);
+    if(sys.activeEventFile !== prevActive) changedEventFile = true;
+  }
+  let changedLog = false;
+  if(sys.activeEventFile){
+    const eventStats = await getFileStats(sys, sys.activeEventFile);
+    const prev = sys.fileStats['__event__'];
+    const changed = !prev || prev.lastModified !== eventStats?.lastModified || prev.size !== eventStats?.size;
+    if(changed || changedEventFile){
+      sys.fileStats['__event__'] = eventStats;
+      sys.logCache.ts = 0;
+      await readEventLogCached(sys); // re-read
+      changedLog = true;
+    }
+  }
+  // Config files
+  let changedConfig = false;
+  for(const name of KNOWN_FILES){
+    const stats = await getFileStats(sys, name);
+    if(!stats) continue;
+    const prev = sys.fileStats[name];
+    const changed = !prev || prev.lastModified !== stats.lastModified || prev.size !== stats.size;
+    if(!changed) continue;
+    sys.fileStats[name] = stats;
+    const data = sys.files[name];
+    if(data && data.dirty) continue;
+    await loadFileIntoSystem(sys, name);
+    changedConfig = true;
+  }
+  if(changedConfig) renderAllTables();
+  return changedLog || changedConfig;
+}
+
+async function checkAllSystems(){
+  let anyChange = false;
+  for(const sys of state.systems){
+    if(state.activeSystemIds.has(sys.id)){
+      if(await checkSystem(sys)) anyChange = true;
+    }
+  }
+  if(anyChange){
+    await renderLiveWidgets();
+    await renderPanel();
+    await updateFilterCounts();
+    document.getElementById('lastUpdate').textContent = '⟳ ' + new Date().toLocaleTimeString();
+  }
+}
+
+function startWatcher(){
+  stopWatcher();
+  for(const sys of state.systems){
+    const ms = parseInt(document.getElementById('refreshInterval').value, 10) || 2000;
+    sys.logCacheTTL = Math.max(100, Math.floor(ms/2));
+  }
+  const ms = parseInt(document.getElementById('refreshInterval').value, 10) || 2000;
+  state.watchTimer = setInterval(checkAllSystems, ms);
+}
+function stopWatcher(){ if(state.watchTimer){ clearInterval(state.watchTimer); state.watchTimer = null; } }
+
+/* FileSystemObserver por sistema */
+async function setupSystemObserver(sys){
+  if(sys.fsObserver){ try{ sys.fsObserver.disconnect(); }catch{} sys.fsObserver = null; }
+  if(!('FileSystemObserver' in window)) return false;
+  if(!sys.dirHandle || !sys.activeEventFile) return false;
+  try{
+    const observer = new FileSystemObserver(async () => {
+      sys.logCache.ts = 0;
+      await readEventLogCached(sys);
+      await renderLiveWidgets();
+      await renderPanel();
+      document.getElementById('lastUpdate').textContent = '⟳ ' + new Date().toLocaleTimeString();
+    });
+    const fh = await sys.dirHandle.getFileHandle(sys.activeEventFile);
+    await observer.observe(fh);
+    sys.fsObserver = observer;
+    return true;
+  }catch(e){ return false; }
+}
+
+function updateRTIndicator(){
+  const el = document.getElementById('rtIndicator');
+  if(!el) return;
+  const hasObserver = state.systems.some(s => s.fsObserver);
+  const interval = parseInt(document.getElementById('refreshInterval').value, 10) || 2000;
+  if(hasObserver){
+    el.style.display = 'inline-flex'; el.className = 'rt-indicator observer';
+    el.textContent = '⚡ OBSERVER · INSTANTÁNEO';
+  }else if(interval <= 1000){
+    el.style.display = 'inline-flex'; el.className = 'rt-indicator';
+    el.textContent = `⚡ TIEMPO REAL · ${interval} ms`;
+  }else{
+    el.style.display = 'none';
+  }
+}
+
+/* ═══════════════════════════════════════════════
+   SISTEMAS: AÑADIR / GESTIONAR
+═══════════════════════════════════════════════ */
+function renderSystemsBar(){
+  const bar = document.getElementById('systemsBar');
+  // Limpiar todos los chips excepto label y botones
+  bar.querySelectorAll('.sys-chip').forEach(el=>el.remove());
+
+  state.systems.forEach(sys => {
+    const active = state.activeSystemIds.has(sys.id);
+    const chip = document.createElement('button');
+    chip.className = 'sys-chip' + (active ? '' : ' inactive');
+    chip.style.cssText = `color:${sys.color};border-color:${sys.color}88;background:${sys.color}${active?'22':'08'}`;
+    chip.innerHTML = `<span class="dot" style="background:${sys.color}"></span><span class="label-txt">${escapeHtml(sys.name)}</span>`;
+    chip.title = active ? 'Clic para desactivar filtro' : 'Clic para activar filtro';
+    chip.addEventListener('click', () => {
+      if(state.activeSystemIds.has(sys.id)) state.activeSystemIds.delete(sys.id);
+      else state.activeSystemIds.add(sys.id);
+      saveSystemsPrefs();
+      renderSystemsBar();
+      refreshAll();
+    });
+    // Insertar antes del botón "manage"
+    bar.insertBefore(chip, document.getElementById('manageSystemsBtn'));
+  });
+
+  document.getElementById('manageSystemsBtn').style.display = state.systems.length > 0 ? 'inline-block' : 'none';
+  document.getElementById('backupAllBtn').disabled = state.systems.length === 0;
+  document.getElementById('systemsInfo').textContent = state.systems.length > 0
+    ? `${state.systems.length} sistema(s) · ${getActiveSystems().length} activo(s)`
+    : '';
+  document.getElementById('folderPath').textContent = state.systems.length === 0
+    ? 'Sin sistemas conectados'
+    : state.systems.map(s=>s.name).join(' · ');
+  document.getElementById('connectionStatus').textContent = state.systems.length === 0 ? '● Desconectado' : `● ${state.systems.length} sistema(s)`;
+  document.getElementById('connectionStatus').className = 'status-badge ' + (state.systems.length > 0 ? 'connected' : 'disconnected');
+
+  // Actualizar selector de sistemas en eventos y raw
+  const evSel = document.getElementById('eventSystemFilter');
+  if(evSel){
+    evSel.innerHTML = '<option value="__all__">Todos los sistemas</option>' +
+      state.systems.map(s => `<option value="${s.id}">${escapeHtml(s.name)}</option>`).join('');
+  }
+  const rawSel = document.getElementById('rawSystemSelect');
+  if(rawSel){
+    rawSel.innerHTML = state.systems.map(s => `<option value="${s.id}">${escapeHtml(s.name)}</option>`).join('') || '<option value="">(sin sistemas)</option>';
+  }
+}
+
+function openAddSystemModal(){
+  document.getElementById('newSysName').value = '';
+  state.newSystemDraft.color = COLOR_PALETTE[state.systems.length % COLOR_PALETTE.length];
+  const pal = document.getElementById('newSysColors');
+  pal.innerHTML = COLOR_PALETTE.map((c,i)=>`<div class="color-swatch${c===state.newSystemDraft.color?' selected':''}" data-color="${c}" style="background:${c}"></div>`).join('');
+  pal.querySelectorAll('.color-swatch').forEach(sw=>{
+    sw.addEventListener('click', ()=>{
+      state.newSystemDraft.color = sw.dataset.color;
+      pal.querySelectorAll('.color-swatch').forEach(x=>x.classList.toggle('selected', x === sw));
+    });
+  });
+  document.getElementById('addSystemModal').classList.add('show');
+}
+function closeAddSystemModal(){ document.getElementById('addSystemModal').classList.remove('show'); }
+
+function openManageSystemsModal(){
+  const list = document.getElementById('manageSysList');
+  if(state.systems.length === 0){ list.innerHTML = '<div class="empty-msg">Sin sistemas.</div>'; }
+  else{
+    list.innerHTML = state.systems.map(sys=>`
+      <div class="sys-manage-row">
+        <span class="dot" style="background:${sys.color}"></span>
+        <input type="text" value="${escapeHtml(sys.name)}" data-sys-id="${sys.id}" placeholder="Nombre">
+        <span style="font-size:.72rem;color:var(--muted);font-family:monospace">${escapeHtml(sys.dirHandle?.name || '?')}</span>
+        <button class="del-sys" data-sys-id="${sys.id}">🗑️</button>
+      </div>`).join('');
+    list.querySelectorAll('input').forEach(inp=>{
+      inp.addEventListener('change', ()=>{
+        const sys = getSystem(inp.dataset.sysId);
+        if(sys){ sys.name = inp.value.trim() || sys.name; saveSystemsPrefs(); renderSystemsBar(); }
+      });
+    });
+    list.querySelectorAll('.del-sys').forEach(btn=>{
+      btn.addEventListener('click', async ()=>{
+        const sys = getSystem(btn.dataset.sysId);
+        if(!sys) return;
+        if(!confirm(`¿Eliminar sistema "${sys.name}"?\n(No borra archivos de disco, solo lo desconecta del dashboard)`)) return;
+        await removeSystem(sys.id);
+        openManageSystemsModal(); // re-render
+      });
+    });
+  }
+  document.getElementById('manageSystemsModal').classList.add('show');
+}
+function closeManageSystemsModal(){ document.getElementById('manageSystemsModal').classList.remove('show'); }
+
+async function addSystemFromHandle(handle, name, color){
+  const sys = createSystem(handle, name, color);
+  state.systems.push(sys);
+  state.activeSystemIds.add(sys.id);
+
+  await refreshFileCache(sys);
+  await discoverEventFiles(sys);
+  pickActiveEventFile(sys);
+  await loadSystemFiles(sys);
+  const rt = await setupSystemObserver(sys);
+
+  renderSystemsBar();
+  await saveSystemsPrefs();
+
+  if(sys.eventFiles.length === 0){
+    showToast(`⚠️ ${sys.name}: no hay .event. Activa Output → Event Log en DSDPlus.`, 'warning');
+  }else{
+    showToast(`🟢 ${sys.name} añadido${rt?' · OBSERVER':''}`, 'success');
+  }
+  refreshAll();
+  startWatcher();
+  updateRTIndicator();
+}
+
+async function removeSystem(sysId){
+  const idx = state.systems.findIndex(s=>s.id===sysId);
+  if(idx<0) return;
+  const sys = state.systems[idx];
+  if(sys.fsObserver){ try{ sys.fsObserver.disconnect(); }catch{} }
+  state.systems.splice(idx,1);
+  state.activeSystemIds.delete(sysId);
+  await saveSystemsPrefs();
+  renderSystemsBar();
+  refreshAll();
+}
+
+/* ═══════════════════════════════════════════════
+   PERSISTENCIA
+═══════════════════════════════════════════════ */
+const DB_NAME='dsdplus-dashboard-v2', STORE='systems', STORE_PREF='prefs';
+function openDB(){ return new Promise((res,rej)=>{
+  const r = indexedDB.open(DB_NAME, 1);
+  r.onupgradeneeded = ()=>{ const db = r.result;
+    if(!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE);
+    if(!db.objectStoreNames.contains(STORE_PREF)) db.createObjectStore(STORE_PREF);
+  };
+  r.onsuccess = ()=>res(r.result); r.onerror = ()=>rej(r.error);
+});}
+async function saveSystemsPrefs(){
+  try{
+    const db = await openDB();
+    const tx = db.transaction(STORE,'readwrite');
+    const list = state.systems.map(s => ({
+      id: s.id, name: s.name, color: s.color, handle: s.dirHandle,
+      eventMode: s.eventMode,
+      active: state.activeSystemIds.has(s.id),
+    }));
+    tx.objectStore(STORE).put(list, 'systems');
+    await new Promise((r,j)=>{tx.oncomplete=r;tx.onerror=j});
+  }catch(e){ console.warn(e); }
+}
+async function loadSystemsPrefs(){
+  try{
+    const db = await openDB();
+    const tx = db.transaction(STORE,'readonly');
+    const req = tx.objectStore(STORE).get('systems');
+    const list = await new Promise(res=>{req.onsuccess=()=>res(req.result)});
+    if(!Array.isArray(list)) return;
+    for(const entry of list){
+      try{
+        const perm = await entry.handle.queryPermission({ mode:'readwrite' });
+        if(perm !== 'granted'){ continue; } // skip si no hay permiso
+        const sys = createSystem(entry.handle, entry.name, entry.color);
+        sys.id = entry.id;
+        if(entry.eventMode) sys.eventMode = entry.eventMode;
+        state.systems.push(sys);
+        if(entry.active !== false) state.activeSystemIds.add(sys.id);
+      }catch(e){ console.warn('No se pudo restaurar sistema:', e); }
+    }
+  }catch(e){ console.warn(e); }
+}
+
+/* ═══════════════════════════════════════════════
+   ACCIONES MASIVAS (guardar/recargar todo)
+═══════════════════════════════════════════════ */
+async function saveAllForFile(fileName){
+  const activeSys = getActiveSystems();
+  const dirtySys = activeSys.filter(s => s.files[fileName]?.dirty);
+  if(dirtySys.length === 0){ showToast('Sin cambios pendientes', 'info'); return; }
+  if(!confirm(`¿Guardar ${fileName} en ${dirtySys.length} sistema(s)?\nBackups en .bak`)) return;
+  let ok = 0;
+  for(const sys of dirtySys){
+    try{
+      await backupFile(sys, fileName);
+      const data = sys.files[fileName];
+      await writeFileText(sys, fileName, data.lines.join(data.lineEnding) + (data.lines.length?data.lineEnding:''));
+      data.originalLines = [...data.lines]; data.dirty = false;
+      sys.fileStats[fileName] = await getFileStats(sys, fileName);
+      ok++;
+    }catch(e){ console.warn(sys.name, e); }
+  }
+  renderTable(fileName); updateStatusBadges(fileName);
+  showToast(`💾 ${ok}/${dirtySys.length} guardados`, ok>0?'success':'error');
+}
+
+async function reloadAllForFile(fileName){
+  const activeSys = getActiveSystems();
+  if(!confirm(`¿Recargar ${fileName} desde disco en ${activeSys.length} sistema(s)?\nSe descartan cambios no guardados.`)) return;
+  for(const sys of activeSys){
+    await loadFileIntoSystem(sys, fileName);
+    sys.fileStats[fileName] = await getFileStats(sys, fileName);
+  }
+  renderTable(fileName); updateStatusBadges(fileName);
+  showToast('🔄 Recargado', 'success');
+}
+
+/* ═══════════════════════════════════════════════
+   DIAGNÓSTICO MULTI
+═══════════════════════════════════════════════ */
+async function showDiagnostic(){
+  const modal = document.getElementById('diagModal');
+  const content = document.getElementById('diagContent');
+  modal.classList.add('show');
+  content.innerHTML = '<div class="empty-msg">Cargando…</div>';
+
+  if(state.systems.length === 0){
+    content.innerHTML = '<div class="empty-msg">Sin sistemas. Añade uno primero.</div>';
+    return;
+  }
+
+  const blocks = [];
+  for(const sys of state.systems){
+    const stats = await getLogStats(sys);
+    const active = state.activeSystemIds.has(sys.id);
+    const lines = sys.logCache.text ? sys.logCache.text.split(/\r?\n/).filter(l=>l.trim()) : [];
+    let matchCount = 0;
+    const last30 = lines.slice(-30).reverse();
+    const rowsHtml = last30.map(line=>{
+      const p = parseChannelActivity(line);
+      const hasData = !!(p.talkgroup || p.radio || p.target);
+      if(hasData) matchCount++;
+      const info = hasData ? `${p.talkgroup?`TG=${p.talkgroup.value}`:''} ${p.radio?`RID=${p.radio.value}`:''} ${p.cc?`CC=${p.cc}`:''}`.trim() : '(sin TG/RID)';
+      return `<div class="diag-line ${hasData?'match':'no-match'}">
+        <span class="diag-marker">${hasData?'✅':'⬜'}</span>
+        <span class="diag-raw">${escapeHtml(line)}</span>
+        <span class="diag-info ${hasData?'':'none'}">${escapeHtml(info)}</span>
+      </div>`;
+    }).join('');
+
+    blocks.push(`
+      <div style="margin-bottom:1.25rem;padding:1rem;background:rgba(15,23,42,.5);border:1px solid ${sys.color}55;border-radius:10px">
+        <div style="display:flex;align-items:center;flex-wrap:wrap;gap:.5rem;margin-bottom:.5rem">
+          <span class="sys-pill" style="${getColorStyle(sys.color)}"><span class="dot" style="background:${sys.color}"></span>${escapeHtml(sys.name)}</span>
+          <span style="font-size:.72rem;color:${active?'var(--success)':'var(--muted)'}">${active?'● ACTIVO':'○ inactivo'}</span>
+          ${sys.fsObserver?'<span style="font-size:.7rem;color:var(--accent)">⚡ OBSERVER</span>':''}
+        </div>
+        <div class="diag-stats">
+          <div class="diag-stat">📁 ${escapeHtml(sys.dirHandle?.name||'?')}</div>
+          <div class="diag-stat">📄 <strong>${sys.eventFiles.length}</strong> .event · activo: <strong>${escapeHtml(sys.activeEventFile||'—')}</strong></div>
+          <div class="diag-stat">📏 ${stats.sizeKB||'—'} KB · 📝 ${lines.length} líneas</div>
+          <div class="diag-stat">✅ Match últimas 30: <strong>${matchCount}/30</strong></div>
+        </div>
+        <div class="diag-body" style="max-height:250px">${rowsHtml || '<div class="empty-msg">Sin líneas</div>'}</div>
+      </div>`);
+  }
+
+  content.innerHTML = `
+    <div class="diag-stats" style="margin-bottom:1rem">
+      <div class="diag-stat">🖥️ Sistemas: <strong>${state.systems.length}</strong></div>
+      <div class="diag-stat">● Activos: <strong>${getActiveSystems().length}</strong></div>
+      <div class="diag-stat">⚡ Observer: <strong>${state.systems.filter(s=>s.fsObserver).length}</strong></div>
+      <div class="diag-stat">📊 Modo: <strong>${document.getElementById('refreshInterval').value} ms</strong></div>
+    </div>
+    ${blocks.join('')}`;
+}
+
+/* ═══════════════════════════════════════════════
+   RAW EDITOR (por sistema)
+═══════════════════════════════════════════════ */
+async function rawLoad(){
+  const sysId = document.getElementById('rawSystemSelect').value;
+  const sys = getSystem(sysId);
+  if(!sys){ showToast('Selecciona un sistema', 'error'); return; }
+  const name = document.getElementById('rawFilename').value.trim(); if(!name) return;
+  const text = await readFileText(sys, name); const st = document.getElementById('rawStatus');
+  if(text===null){ st.textContent='⚠️ Archivo no encontrado'; st.style.color='var(--warning)'; document.getElementById('rawEditor').value=''; }
+  else{ st.textContent=`✓ Cargado (${text.length} bytes)`; st.style.color='var(--success)'; document.getElementById('rawEditor').value=text; }
+  document.getElementById('rawSaveBtn').disabled = false;
+  document.getElementById('rawDownloadBtn').disabled = false;
+}
+async function rawSave(){
+  const sysId = document.getElementById('rawSystemSelect').value;
+  const sys = getSystem(sysId);
+  if(!sys){ showToast('Selecciona un sistema', 'error'); return; }
+  const name = document.getElementById('rawFilename').value.trim(); if(!name) return;
+  if(!confirm(`¿Guardar ${name} en ${sys.name}? Backup a .bak`)) return;
+  try{
+    await backupFile(sys, name); await writeFileText(sys, name, document.getElementById('rawEditor').value);
+    document.getElementById('rawStatus').textContent='✅ Guardado'; document.getElementById('rawStatus').style.color='var(--success)';
+    showToast(`💾 ${name} guardado en ${sys.name}`, 'success');
+    if(KNOWN_FILES.includes(name)){ await loadFileIntoSystem(sys, name); renderTable(name); }
+  }catch(e){ showToast('❌ '+e.message,'error'); }
+}
+
+/* ═══════════════════════════════════════════════
+   BACKUP MASIVO
+═══════════════════════════════════════════════ */
+async function backupAll(){
+  if(state.systems.length === 0){ alert('Sin sistemas'); return; }
+  if(!confirm(`¿Crear backups de TODOS los archivos + logs en ${state.systems.length} sistema(s)?`)) return;
+  let ok=0, total=0;
+  for(const sys of state.systems){
+    const targets = [...KNOWN_FILES];
+    if(sys.activeEventFile) targets.push(sys.activeEventFile);
+    for(const f of targets){
+      total++;
+      try{ if(await backupFile(sys, f)) ok++; }catch(e){}
+    }
+  }
+  showToast(`💾 ${ok}/${total} backups creados`, 'success');
+}
+
+/* ═══════════════════════════════════════════════
+   UI HELPERS
+═══════════════════════════════════════════════ */
+function showToast(msg, type='info'){
+  const container = document.getElementById('toasts');
+  const t = document.createElement('div'); t.className = 'toast ' + type; t.textContent = msg;
+  container.appendChild(t);
+  requestAnimationFrame(()=>t.classList.add('show'));
+  setTimeout(()=>{ t.classList.remove('show'); setTimeout(()=>t.remove(), 300); }, 3200);
+}
+
+async function refreshAll(){
+  if(state.systems.length === 0){
+    document.getElementById('liveWidgets').innerHTML = `<div class="live-widget empty"><div class="empty-state-content">
+      <div class="empty-title">🔴 Sin sistemas conectados</div>
+      <div class="empty-desc">Pulsa <b>➕ Añadir sistema</b> para comenzar.</div></div></div>`;
+    document.getElementById('recentFeed').innerHTML = '<div class="empty-msg">Sin actividad.</div>';
+    return;
+  }
+  // Asegurarse de que cada sistema tenga su log cache reciente
+  for(const sys of getActiveSystems()){
+    if(sys.logCache.text === null) await readEventLogCached(sys);
+  }
+  await renderLiveWidgets();
+  await renderPanel();
+  await updateFilterCounts();
+  renderAllTables();
+  await refreshEventLog();
+}
+
+/* ═══════════════════════════════════════════════
+   CONEXIÓN - Añadir sistema
+═══════════════════════════════════════════════ */
+async function pickDirectoryForNewSystem(){
+  if(!('showDirectoryPicker' in window)){ showToast('❌ Necesitas Chrome o Edge.', 'error'); return; }
+  try{
+    const handle = await window.showDirectoryPicker({ mode:'readwrite' });
+    let perm = await handle.queryPermission({ mode:'readwrite' });
+    if(perm !== 'granted') perm = await handle.requestPermission({ mode:'readwrite' });
+    if(perm !== 'granted'){ showToast('Sin permisos de escritura', 'error'); return; }
+    const name = document.getElementById('newSysName').value.trim() || handle.name;
+    const color = state.newSystemDraft.color;
+    closeAddSystemModal();
+    await addSystemFromHandle(handle, name, color);
+  }catch(e){
+    if(e.name !== 'AbortError'){ showToast('Error: ' + e.message, 'error'); }
+  }
+}
+
+/* ═══════════════════════════════════════════════
+   INIT / LISTENERS
+═══════════════════════════════════════════════ */
+document.getElementById('addSystemBtn').addEventListener('click', openAddSystemModal);
+document.getElementById('manageSystemsBtn').addEventListener('click', openManageSystemsModal);
+document.getElementById('pickDirBtn').addEventListener('click', pickDirectoryForNewSystem);
+document.getElementById('backupAllBtn').addEventListener('click', backupAll);
+
+document.getElementById('refreshInterval').addEventListener('change', ()=>{
+  if(document.getElementById('autoRefresh').checked) startWatcher();
+  updateRTIndicator();
+});
+document.getElementById('autoRefresh').addEventListener('change', e=>{
+  if(e.target.checked){ startWatcher(); showToast('🟢 Auto-refresh ON', 'success'); }
+  else{ stopWatcher(); showToast('⏸️ Auto-refresh OFF', 'warning'); }
+});
+
+document.getElementById('refreshLogNowBtn').addEventListener('click', async ()=>{
+  for(const sys of state.systems) sys.logCache.ts = 0;
+  await refreshAll();
+  showToast('🔄 Refrescado', 'info');
+});
+document.getElementById('showDiagBtn').addEventListener('click', showDiagnostic);
+document.getElementById('copyLogBtn').addEventListener('click', async ()=>{
+  const sysFilter = document.getElementById('eventSystemFilter')?.value || '__all__';
+  const sys = sysFilter === '__all__' ? getActiveSystems()[0] : getSystem(sysFilter);
+  if(!sys){ showToast('Sin sistema para copiar', 'warning'); return; }
+  const text = await readEventLogCached(sys);
+  if(!text){ showToast('No se pudo leer', 'error'); return; }
+  const lines = text.split(/\r?\n/).filter(l=>l.trim());
+  try{ await navigator.clipboard.writeText(lines.slice(-50).join('\n')); showToast(`📋 Copiadas 50 líneas de ${sys.name}`, 'success'); }
+  catch(e){ showToast('❌ ' + e.message, 'error'); }
+});
+
+document.getElementById('reloadLogBtn').addEventListener('click', refreshEventLog);
+document.getElementById('eventSystemFilter').addEventListener('change', refreshEventLog);
+
+document.getElementById('eventFileSelect')?.addEventListener('change', async (e)=>{
+  // Nota: aquí cambiaríamos el eventMode del sistema filtrado
+  const sysFilter = document.getElementById('eventSystemFilter')?.value || '__all__';
+  if(sysFilter === '__all__'){ showToast('Selecciona un sistema en el filtro primero', 'warning'); return; }
+  const sys = getSystem(sysFilter);
+  if(!sys) return;
+  sys.eventMode = e.target.value;
+  sys.logCache.ts = 0;
+  pickActiveEventFile(sys);
+  await saveSystemsPrefs();
+  await refreshAll();
+});
+
+document.querySelectorAll('#typeFilter .filter-btn').forEach(btn=>{
+  btn.addEventListener('click', ()=>setFilter(btn.dataset.filter));
+});
+
+document.querySelectorAll('[data-save]').forEach(b=>b.addEventListener('click',()=>saveAllForFile(b.dataset.save)));
+document.querySelectorAll('[data-reload]').forEach(b=>b.addEventListener('click',()=>reloadAllForFile(b.dataset.reload)));
+document.querySelectorAll('[data-add]').forEach(b=>b.addEventListener('click',()=>openAddModal(b.dataset.add)));
+
+document.getElementById('rawLoadBtn').addEventListener('click', rawLoad);
+document.getElementById('rawSaveBtn').addEventListener('click', rawSave);
+
+document.querySelectorAll('.search-input').forEach(inp=>{
+  inp.addEventListener('input', ()=>applyTableFilter(inp.dataset.search));
+});
+document.querySelectorAll('.clear-search').forEach(btn=>{
+  btn.addEventListener('click', ()=>{
+    const name = btn.dataset.clearSearch;
+    const inp = document.querySelector(`.search-input[data-search="${name}"]`);
+    if(inp){ inp.value = ''; applyTableFilter(name); inp.focus(); }
+  });
+});
+
+document.querySelectorAll('.tab-btn').forEach(btn=>{
+  btn.addEventListener('click', ()=>{
+    document.querySelectorAll('.tab-btn').forEach(b=>b.classList.remove('active'));
+    document.querySelectorAll('.tab-panel').forEach(p=>p.classList.remove('active'));
+    btn.classList.add('active'); document.getElementById(btn.dataset.tab).classList.add('active');
+    if(btn.dataset.tab==='events') refreshEventLog();
+    if(btn.dataset.tab==='panel') renderPanel();
+  });
+});
+
+window.addEventListener('beforeunload', e=>{
+  const anyDirty = state.systems.some(s => Object.values(s.files).some(f=>f.dirty));
+  if(anyDirty){ e.preventDefault(); e.returnValue=''; }
+});
+
+document.addEventListener('keydown', e=>{
+  if(e.key === 'Escape') closeEntryModal();
+});
+
+/* ═══════════════════════════════════════════════
+   ARRANQUE
+═══════════════════════════════════════════════ */
+(async ()=>{
+  await loadSystemsPrefs();
+  renderSystemsBar();
+
+  if(state.systems.length > 0){
+    // Refrescar cache y archivos de cada sistema restaurado
+    for(const sys of state.systems){
+      await refreshFileCache(sys);
+      await discoverEventFiles(sys);
+      pickActiveEventFile(sys);
+      await loadSystemFiles(sys);
+      await setupSystemObserver(sys);
+    }
+    renderSystemsBar();
+    await refreshAll();
+    startWatcher();
+    updateRTIndicator();
+    showToast(`🟢 ${state.systems.length} sistema(s) restaurado(s)`, 'success');
+  }else{
+    document.getElementById('liveWidgets').innerHTML = `<div class="live-widget empty"><div class="empty-state-content">
+      <div class="empty-title">🔴 Sin sistemas conectados</div>
+      <div class="empty-desc">Pulsa <b>➕ Añadir sistema</b> en la barra superior para conectar tu primera carpeta DSDPlus.</div>
+    </div></div>`;
+    document.getElementById('recentFeed').innerHTML = '<div class="empty-msg">Sin actividad.</div>';
+  }
+})();
+</script>
+</body>
+</html>
