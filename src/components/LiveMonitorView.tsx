@@ -1,16 +1,22 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { ChartConfiguration } from 'chart.js';
 import {
+  BellPlus,
   ClipboardCopy,
   FolderOpen,
   Globe,
   Lock,
+  Pause,
+  Play,
   Radio,
   Search,
   ShieldAlert,
+  Star,
+  Trash2,
   Unlock,
 } from 'lucide-react';
 import type {
+  AlertMatchType,
   DSDSystem,
   FilterType,
   ParsedTransmission,
@@ -31,6 +37,20 @@ interface LiveMonitorViewProps {
   onChangeFilter: (f: FilterType) => void;
   unreadAlertsCount: number;
   isDark: boolean;
+  watchlistKeys: Set<string>;
+  onToggleWatch: (key: string) => void;
+  onQuickCreateAlert: (input: {
+    name: string;
+    matchType: AlertMatchType;
+    pattern: string;
+    systemId: string;
+  }) => void;
+  demoActive: boolean;
+  demoRunning: boolean;
+  onStartDemo: () => void;
+  onToggleDemoRun: () => void;
+  onInjectDemoEvent: (kind: 'emergency' | 'encrypted') => void;
+  onStopDemo: () => void;
   onOpenConnect: () => void;
   onOpenDiagnostic: () => void;
   onCopyActiveLog: () => void;
@@ -46,17 +66,33 @@ export function LiveMonitorView({
   onChangeFilter,
   unreadAlertsCount,
   isDark,
+  watchlistKeys,
+  onToggleWatch,
+  onQuickCreateAlert,
+  demoActive,
+  demoRunning,
+  onStartDemo,
+  onToggleDemoRun,
+  onInjectDemoEvent,
+  onStopDemo,
   onOpenConnect,
   onOpenDiagnostic,
   onCopyActiveLog,
   onGoToAlerts,
 }: LiveMonitorViewProps) {
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [onlyWatched, setOnlyWatched] = useState(false);
 
   useEffect(() => {
     const timer = setInterval(() => setNowMs(Date.now()), 400);
     return () => clearInterval(timer);
   }, []);
+
+  function isTxWatched(tx: ParsedTransmission): boolean {
+    if (tx.talkgroup && watchlistKeys.has(`tg:${tx.talkgroup.value}`)) return true;
+    if (tx.radio && watchlistKeys.has(`rid:${tx.radio.value}`)) return true;
+    return false;
+  }
 
   const filterCounts = useMemo(() => {
     let clear = 0;
@@ -170,16 +206,20 @@ export function LiveMonitorView({
       .sort((a, b) => b.count - a.count)
       .slice(0, 8);
 
+    const displayedFeed = onlyWatched
+      ? recentFeed.filter((item) => isTxWatched(item.tx))
+      : recentFeed;
+
     return {
       totalEvents,
       totalRadios,
       totalGroups,
       distinctFreqCount: distinctFreqs.size,
-      recentFeed: recentFeed.slice(0, 36),
+      recentFeed: displayedFeed.slice(0, 36),
       topTGs,
       topRIDs,
     };
-  }, [activeSystems, filterType]);
+  }, [activeSystems, filterType, onlyWatched, watchlistKeys]);
 
   const tickColor = isDark ? '#94a3b8' : '#475569';
   const gridColor = isDark ? 'rgba(51,65,85,0.45)' : 'rgba(148,163,184,0.28)';
@@ -262,6 +302,69 @@ export function LiveMonitorView({
 
   return (
     <div className="space-y-6">
+      {demoActive && (
+        <div className="rounded-xl bg-cyan-50 dark:bg-[#0b1220] border border-cyan-300 dark:border-[#22d3ee]/50 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 text-xs">
+            <span
+              className={`w-2.5 h-2.5 rounded-full shrink-0 ${
+                demoRunning ? 'bg-emerald-500 rx-pulse' : 'bg-amber-500'
+              }`}
+            />
+            <span className="font-semibold text-slate-900 dark:text-slate-100">
+              Simulador DSDPlus en vivo
+            </span>
+            <span className="text-slate-600 dark:text-slate-400">
+              {demoRunning
+                ? 'Generando ráfagas P25, DMR (TS1/TS2) y NXDN en tiempo real'
+                : 'Simulación en pausa'}
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={onToggleDemoRun}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white dark:bg-[#1e293b] border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-800 dark:text-slate-200 hover:border-slate-300 dark:hover:border-slate-600"
+            >
+              {demoRunning ? (
+                <>
+                  <Pause className="w-3.5 h-3.5 text-amber-600 dark:text-[#fbbf24]" />
+                  <span>Pausar</span>
+                </>
+              ) : (
+                <>
+                  <Play className="w-3.5 h-3.5 text-emerald-600 dark:text-[#4ade80]" />
+                  <span>Reanudar</span>
+                </>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => onInjectDemoEvent('emergency')}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-red-50 dark:bg-red-500/15 border border-red-200 dark:border-red-500/40 text-xs font-medium text-red-700 dark:text-[#f87171] hover:bg-red-100 dark:hover:bg-red-500/25"
+            >
+              <ShieldAlert className="w-3.5 h-3.5" />
+              <span>Inyectar emergencia</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onInjectDemoEvent('encrypted')}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-amber-50 dark:bg-amber-500/15 border border-amber-200 dark:border-amber-500/40 text-xs font-medium text-amber-700 dark:text-[#fbbf24] hover:bg-amber-100 dark:hover:bg-amber-500/25"
+            >
+              <Lock className="w-3.5 h-3.5" />
+              <span>Inyectar cifrado</span>
+            </button>
+            <button
+              type="button"
+              onClick={onStopDemo}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white dark:bg-[#1e293b] border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-red-600 dark:hover:text-[#f87171]"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>Quitar demo</span>
+            </button>
+          </div>
+        </div>
+      )}
+
       {systems.length === 0 ? (
         <div className="rounded-xl bg-white dark:bg-[#1e293b] border border-slate-200 dark:border-slate-700 p-8 text-center">
           <Radio className="w-8 h-8 text-sky-600 dark:text-[#38bdf8] mx-auto mb-3" />
@@ -269,16 +372,26 @@ export function LiveMonitorView({
             Conecta una fuente DSDPlus para comenzar
           </h2>
           <p className="text-sm text-slate-600 dark:text-slate-400 max-w-xl mx-auto mb-5">
-            Puedes abrir una carpeta local de DSDPlus desde este navegador o crear un nodo de
-            monitoreo remoto para recibir tráfico en tiempo real vía WebSocket/HTTP.
+            Puedes abrir una carpeta local de DSDPlus desde este navegador, crear un nodo de
+            monitoreo remoto o probar la interfaz al instante con el simulador en vivo.
           </p>
-          <button
-            type="button"
-            onClick={onOpenConnect}
-            className="px-5 py-2.5 rounded-lg bg-sky-600 hover:bg-sky-700 dark:bg-[#38bdf8] dark:hover:bg-[#22d3ee] text-white dark:text-[#0f172a] font-semibold text-sm transition-colors"
-          >
-            Conectar primer sistema
-          </button>
+          <div className="flex flex-wrap items-center justify-center gap-3">
+            <button
+              type="button"
+              onClick={onOpenConnect}
+              className="px-5 py-2.5 rounded-lg bg-sky-600 hover:bg-sky-700 dark:bg-[#38bdf8] dark:hover:bg-[#22d3ee] text-white dark:text-[#0f172a] font-semibold text-sm transition-colors"
+            >
+              Conectar primer sistema
+            </button>
+            <button
+              type="button"
+              onClick={onStartDemo}
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-[#0f172a] dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 font-semibold text-sm transition-colors"
+            >
+              <Play className="w-4 h-4 text-emerald-600 dark:text-[#4ade80]" />
+              <span>Iniciar simulador DSDPlus</span>
+            </button>
+          </div>
         </div>
       ) : activeSystems.length === 0 ? (
         <div className="rounded-xl bg-white dark:bg-[#1e293b] border border-dashed border-slate-300 dark:border-slate-700 p-6 text-center text-sm text-slate-600 dark:text-slate-400">
@@ -374,8 +487,48 @@ export function LiveMonitorView({
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-4">
                   <div className="rounded-lg bg-slate-50 dark:bg-[#0f172a]/80 border border-slate-200 dark:border-slate-800 p-3.5">
-                    <div className="text-xs text-slate-500 dark:text-slate-400 mb-1">
-                      {tx.talkgroup ? 'Talkgroup' : tx.target ? 'Destino' : 'Grupo'}
+                    <div className="flex items-center justify-between gap-2 mb-1">
+                      <span className="text-xs text-slate-500 dark:text-slate-400">
+                        {tx.talkgroup ? 'Talkgroup' : tx.target ? 'Destino' : 'Grupo'}
+                      </span>
+                      {tx.talkgroup && (
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => onToggleWatch(`tg:${tx.talkgroup!.value}`)}
+                            className={`p-1 rounded hover:bg-slate-200 dark:hover:bg-slate-800 transition-colors ${
+                              watchlistKeys.has(`tg:${tx.talkgroup.value}`)
+                                ? 'text-amber-500 dark:text-[#fbbf24]'
+                                : 'text-slate-400 hover:text-amber-500'
+                            }`}
+                            title="Fijar TG en seguimiento rápido"
+                            aria-label="Fijar TG en seguimiento"
+                          >
+                            <Star
+                              className="w-3.5 h-3.5"
+                              fill={watchlistKeys.has(`tg:${tx.talkgroup.value}`) ? 'currentColor' : 'none'}
+                            />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onQuickCreateAlert({
+                                name: `TG ${tx.talkgroup!.value}${
+                                  tx.talkgroup!.alias ? ` (${tx.talkgroup!.alias})` : ''
+                                }`,
+                                matchType: 'talkgroup',
+                                pattern: tx.talkgroup!.value,
+                                systemId: sys.id,
+                              })
+                            }
+                            className="p-1 rounded text-slate-400 hover:text-sky-600 dark:hover:text-[#38bdf8] hover:bg-slate-200 dark:hover:bg-slate-800 transition-colors"
+                            title="Crear alerta para este Talkgroup"
+                            aria-label="Crear alerta para este Talkgroup"
+                          >
+                            <BellPlus className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      )}
                     </div>
                     {tx.talkgroup ? (
                       <>
@@ -407,8 +560,48 @@ export function LiveMonitorView({
                   </div>
 
                   <div className="rounded-lg bg-slate-50 dark:bg-[#0f172a]/80 border border-slate-200 dark:border-slate-800 p-3.5">
-                    <div className="text-xs text-slate-500 dark:text-slate-400 mb-1">
-                      Radio origen
+                    <div className="flex items-center justify-between gap-2 mb-1">
+                      <span className="text-xs text-slate-500 dark:text-slate-400">
+                        Radio origen
+                      </span>
+                      {tx.radio && (
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => onToggleWatch(`rid:${tx.radio!.value}`)}
+                            className={`p-1 rounded hover:bg-slate-200 dark:hover:bg-slate-800 transition-colors ${
+                              watchlistKeys.has(`rid:${tx.radio.value}`)
+                                ? 'text-amber-500 dark:text-[#fbbf24]'
+                                : 'text-slate-400 hover:text-amber-500'
+                            }`}
+                            title="Fijar Radio ID en seguimiento rápido"
+                            aria-label="Fijar Radio ID en seguimiento"
+                          >
+                            <Star
+                              className="w-3.5 h-3.5"
+                              fill={watchlistKeys.has(`rid:${tx.radio.value}`) ? 'currentColor' : 'none'}
+                            />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onQuickCreateAlert({
+                                name: `RID ${tx.radio!.value}${
+                                  tx.radio!.alias ? ` (${tx.radio!.alias})` : ''
+                                }`,
+                                matchType: 'radio',
+                                pattern: tx.radio!.value,
+                                systemId: sys.id,
+                              })
+                            }
+                            className="p-1 rounded text-slate-400 hover:text-sky-600 dark:hover:text-[#38bdf8] hover:bg-slate-200 dark:hover:bg-slate-800 transition-colors"
+                            title="Crear alerta para este Radio ID"
+                            aria-label="Crear alerta para este Radio ID"
+                          >
+                            <BellPlus className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      )}
                     </div>
                     {tx.radio ? (
                       <>
@@ -557,7 +750,34 @@ export function LiveMonitorView({
           })}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setOnlyWatched((w) => !w)}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap ${
+              onlyWatched
+                ? 'bg-amber-50 dark:bg-amber-500/15 border-amber-300 dark:border-[#fbbf24]/60 text-amber-700 dark:text-[#fbbf24]'
+                : 'bg-slate-50 dark:bg-[#0f172a] border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+            }`}
+            title="Filtrar solo Talkgroups o Radios fijados"
+          >
+            <Star
+              className="w-3.5 h-3.5 text-amber-500 dark:text-[#fbbf24]"
+              fill={onlyWatched ? 'currentColor' : 'none'}
+            />
+            <span>Fijados ({watchlistKeys.size})</span>
+          </button>
+          {!demoActive && (
+            <button
+              type="button"
+              onClick={onStartDemo}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-50 dark:bg-[#0f172a] border border-slate-200 dark:border-slate-700 text-xs text-slate-700 dark:text-slate-300 hover:text-emerald-700 dark:hover:text-[#4ade80] transition-colors whitespace-nowrap"
+              title="Iniciar flujo simulado DSDPlus para pruebas"
+            >
+              <Play className="w-3.5 h-3.5 text-emerald-600 dark:text-[#4ade80]" />
+              <span>Simulador</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={onOpenDiagnostic}
@@ -644,73 +864,132 @@ export function LiveMonitorView({
                 No hay tráfico registrado bajo el filtro actual.
               </div>
             ) : (
-              analytics.recentFeed.map(({ sys, tx }, idx) => (
-                <div
-                  key={`${sys.id}-${tx.lineIndex ?? idx}-${idx}`}
-                  className="px-5 py-3 hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs mb-1">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span
-                        className="w-2 h-2 rounded-full shrink-0"
-                        style={{ backgroundColor: sys.color }}
-                      />
-                      <span className="font-medium text-slate-900 dark:text-slate-200 truncate">
-                        {sys.name}
-                      </span>
-                      <span className="text-slate-400 dark:text-slate-500" aria-hidden="true">·</span>
-                      <span
-                        className={`font-medium ${
-                          tx.emergency
-                            ? 'text-red-600 dark:text-[#f87171]'
+              analytics.recentFeed.map(({ sys, tx }, idx) => {
+                const watched = isTxWatched(tx);
+                const watchKey = tx.talkgroup
+                  ? `tg:${tx.talkgroup.value}`
+                  : tx.radio
+                  ? `rid:${tx.radio.value}`
+                  : null;
+                return (
+                  <div
+                    key={`${sys.id}-${tx.lineIndex ?? idx}-${idx}`}
+                    className={`group px-5 py-3 hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors ${
+                      watched ? 'bg-amber-50/50 dark:bg-amber-500/5' : ''
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs mb-1">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span
+                          className="w-2 h-2 rounded-full shrink-0"
+                          style={{ backgroundColor: sys.color }}
+                        />
+                        <span className="font-medium text-slate-900 dark:text-slate-200 truncate">
+                          {sys.name}
+                        </span>
+                        <span className="text-slate-400 dark:text-slate-500" aria-hidden="true">·</span>
+                        <span
+                          className={`font-medium ${
+                            tx.emergency
+                              ? 'text-red-600 dark:text-[#f87171]'
+                              : tx.encrypted
+                              ? 'text-orange-600 dark:text-[#fb923c]'
+                              : tx.privateCall
+                              ? 'text-violet-600 dark:text-[#a78bfa]'
+                              : 'text-sky-600 dark:text-[#38bdf8]'
+                          }`}
+                        >
+                          {tx.emergency
+                            ? 'Emergencia'
                             : tx.encrypted
-                            ? 'text-orange-600 dark:text-[#fb923c]'
-                            : tx.privateCall
-                            ? 'text-violet-600 dark:text-[#a78bfa]'
-                            : 'text-sky-600 dark:text-[#38bdf8]'
-                        }`}
-                      >
-                        {tx.emergency
-                          ? 'Emergencia'
-                          : tx.encrypted
-                          ? tx.encAlgorithm || 'Cifrado'
-                          : tx.callType || 'Llamada'}
-                      </span>
+                            ? tx.encAlgorithm || 'Cifrado'
+                            : tx.callType || 'Llamada'}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        {watchKey && (
+                          <button
+                            type="button"
+                            onClick={() => onToggleWatch(watchKey)}
+                            className={`p-1 rounded transition-colors ${
+                              watched
+                                ? 'text-amber-500 dark:text-[#fbbf24]'
+                                : 'text-slate-400 opacity-70 sm:opacity-0 sm:group-hover:opacity-100 hover:text-amber-500'
+                            }`}
+                            title={watched ? 'Quitar de fijados' : 'Fijar en seguimiento'}
+                            aria-label="Fijar señal"
+                          >
+                            <Star
+                              className="w-3.5 h-3.5"
+                              fill={watched ? 'currentColor' : 'none'}
+                            />
+                          </button>
+                        )}
+                        {(tx.talkgroup || tx.radio) && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              tx.talkgroup
+                                ? onQuickCreateAlert({
+                                    name: `TG ${tx.talkgroup.value}${
+                                      tx.talkgroup.alias ? ` (${tx.talkgroup.alias})` : ''
+                                    }`,
+                                    matchType: 'talkgroup',
+                                    pattern: tx.talkgroup.value,
+                                    systemId: sys.id,
+                                  })
+                                : onQuickCreateAlert({
+                                    name: `RID ${tx.radio!.value}${
+                                      tx.radio!.alias ? ` (${tx.radio!.alias})` : ''
+                                    }`,
+                                    matchType: 'radio',
+                                    pattern: tx.radio!.value,
+                                    systemId: sys.id,
+                                  })
+                            }
+                            className="p-1 rounded text-slate-400 opacity-70 sm:opacity-0 sm:group-hover:opacity-100 hover:text-sky-600 dark:hover:text-[#38bdf8] transition-colors"
+                            title="Crear alerta rápida"
+                            aria-label="Crear alerta rápida"
+                          >
+                            <BellPlus className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                        <span className="font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                          {tx.time || '—'}
+                        </span>
+                      </div>
                     </div>
-                    <span className="font-mono tabular-nums text-slate-500 dark:text-slate-400">
-                      {tx.time || '—'}
-                    </span>
-                  </div>
 
-                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-mono tabular-nums">
-                    {tx.talkgroup && (
-                      <span className="text-emerald-700 dark:text-[#4ade80]">
-                        TG {tx.talkgroup.value}
-                        {tx.talkgroup.alias ? (
-                          <span className="font-sans text-slate-700 dark:text-slate-300 ml-1">
-                            ({tx.talkgroup.alias})
-                          </span>
-                        ) : null}
-                      </span>
-                    )}
-                    {tx.radio && (
-                      <span className="text-amber-600 dark:text-[#fbbf24]">
-                        RID {tx.radio.value}
-                        {tx.radio.alias ? (
-                          <span className="font-sans text-slate-700 dark:text-slate-300 ml-1">
-                            ({tx.radio.alias})
-                          </span>
-                        ) : null}
-                      </span>
-                    )}
-                    {tx.frequency && (
-                      <span className="text-sky-700 dark:text-[#38bdf8]">
-                        {tx.frequency} MHz
-                      </span>
-                    )}
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-mono tabular-nums">
+                      {tx.talkgroup && (
+                        <span className="text-emerald-700 dark:text-[#4ade80]">
+                          TG {tx.talkgroup.value}
+                          {tx.talkgroup.alias ? (
+                            <span className="font-sans text-slate-700 dark:text-slate-300 ml-1">
+                              ({tx.talkgroup.alias})
+                            </span>
+                          ) : null}
+                        </span>
+                      )}
+                      {tx.radio && (
+                        <span className="text-amber-600 dark:text-[#fbbf24]">
+                          RID {tx.radio.value}
+                          {tx.radio.alias ? (
+                            <span className="font-sans text-slate-700 dark:text-slate-300 ml-1">
+                              ({tx.radio.alias})
+                            </span>
+                          ) : null}
+                        </span>
+                      )}
+                      {tx.frequency && (
+                        <span className="text-sky-700 dark:text-[#38bdf8]">
+                          {tx.frequency} MHz
+                        </span>
+                      )}
+                    </div>
                   </div>
-                </div>
-              ))
+                );
+              })
             )}
           </div>
         </div>

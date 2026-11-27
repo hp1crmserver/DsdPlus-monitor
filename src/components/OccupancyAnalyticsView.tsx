@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import type { ChartConfiguration } from 'chart.js';
-import { BarChart3, Search } from 'lucide-react';
+import { BarChart3, Download, Search } from 'lucide-react';
 import type { DSDSystem } from '../types/dsdplus.ts';
 import {
   computeFrequencyOccupancy,
@@ -81,6 +81,52 @@ export function OccupancyAnalyticsView({
         (s.channel && s.channel.toLowerCase().includes(q))
     );
   }, [occupancyStats, searchQuery]);
+
+  function handleExportCsv() {
+    if (!filteredStats.length) return;
+    const esc = (v: string | number | null | undefined) => {
+      const s = v === null || v === undefined ? '' : String(v);
+      return `"${s.replace(/"/g, '""')}"`;
+    };
+    const headers = [
+      'Frecuencia',
+      'Canal',
+      'Sistema',
+      'Protocolo',
+      'Llamadas',
+      'Airtime_s',
+      'Ocupacion_pct',
+      'Cifradas',
+      'Emergencias',
+      'Ultimo_TG_RID',
+      'Estado',
+    ];
+    const rows = filteredStats.map((s) =>
+      [
+        s.frequency,
+        s.channel || '',
+        s.systemName,
+        s.protocol || '',
+        s.callCount,
+        Math.round(s.estimatedDurationSec),
+        s.occupancyPct,
+        s.encryptedCount,
+        s.emergencyCount,
+        s.lastTg || s.lastRid || '',
+        s.isActiveNow ? 'Activa' : 'Libre',
+      ]
+        .map(esc)
+        .join(',')
+    );
+    const csv = `\uFEFF${headers.join(',')}\n${rows.join('\n')}`;
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `ocupacion_frecuencias_${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
 
   const tickColor = isDark ? '#94a3b8' : '#475569';
   const yLabelColor = isDark ? '#e2e8f0' : '#1e293b';
@@ -358,15 +404,27 @@ export function OccupancyAnalyticsView({
                 Detalle por canal, sistema, carga y última señal registrada
               </p>
             </div>
-            <div className="relative">
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Filtrar frecuencia, TG o sistema..."
-                className="bg-slate-50 dark:bg-[#0f172a] border border-slate-200 dark:border-slate-700 rounded-lg pl-8 pr-3 py-1.5 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-sky-500 dark:focus:border-[#38bdf8]"
-              />
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Filtrar frecuencia, TG o sistema..."
+                  className="bg-slate-50 dark:bg-[#0f172a] border border-slate-200 dark:border-slate-700 rounded-lg pl-8 pr-3 py-1.5 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-sky-500 dark:focus:border-[#38bdf8]"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={handleExportCsv}
+                disabled={filteredStats.length === 0}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-50 dark:bg-[#0f172a] border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:border-slate-300 dark:hover:border-slate-600 disabled:opacity-45 transition-colors whitespace-nowrap"
+                title="Descargar reporte en CSV"
+              >
+                <Download className="w-3.5 h-3.5 text-sky-600 dark:text-[#38bdf8]" />
+                <span>Exportar CSV</span>
+              </button>
             </div>
           </div>
 

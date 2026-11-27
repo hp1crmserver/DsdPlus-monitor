@@ -37,6 +37,11 @@ import {
   writeFileText,
 } from './utils/fsAccess.ts';
 import { playAlertChime } from './utils/sound.ts';
+import {
+  createDemoSystem,
+  DEMO_SYSTEM_ID,
+  generateDemoEventLine,
+} from './utils/demoSimulator.ts';
 import { Sidebar, type NavTab } from './components/Sidebar.tsx';
 import { TopBar, type ThemeMode } from './components/TopBar.tsx';
 import { LiveMonitorView } from './components/LiveMonitorView.tsx';
@@ -67,6 +72,20 @@ interface BootstrapNodePayload extends RemoteNodeInfo {
 
 const THEME_STORAGE_KEY = 'dsdplus-theme';
 const LOCAL_ALERTS_KEY = 'dsdplus-local-alerts';
+const WATCHLIST_STORAGE_KEY = 'dsdplus-watchlist';
+
+function getStoredWatchlist(): Set<string> {
+  try {
+    const raw = localStorage.getItem(WATCHLIST_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) return new Set(parsed.map(String));
+    }
+  } catch {
+    // ignore
+  }
+  return new Set();
+}
 
 function getStoredTheme(): ThemeMode {
   try {
@@ -192,6 +211,8 @@ export default function App() {
   const [refreshIntervalMs, setRefreshIntervalMs] = useState(2000);
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [lastUpdatedAt, setLastUpdatedAt] = useState<number | null>(null);
+  const [demoRunning, setDemoRunning] = useState(false);
+  const [watchlistKeys, setWatchlistKeys] = useState<Set<string>>(getStoredWatchlist);
 
   const [connectOpen, setConnectOpen] = useState(false);
   const [manageOpen, setManageOpen] = useState(false);
@@ -784,6 +805,10 @@ export default function App() {
   async function handleRemoveSystem(sysId: string) {
     const target = systems.find((s) => s.id === sysId);
     if (!target) return;
+    if (sysId === DEMO_SYSTEM_ID) {
+      handleStopDemo();
+      return;
+    }
     if (target.source === 'remote') {
       await handleDeleteRemoteNode(sysId);
       return;
@@ -795,6 +820,115 @@ export default function App() {
     setActiveSystemIds(nextActive);
     await saveLocalSystemsPrefs(next, nextActive);
     notify(`Sistema "${target.name}" desconectado`, 'info');
+  }
+
+  const pushDemoLines = useCallback(
+    (lines: string[]) => {
+      const now = Date.now();
+      let updatedDemoSys: DSDSystem | null = null;
+      setSystems((prev) =>
+        prev.map((s) => {
+          if (s.id !== DEMO_SYSTEM_ID) return s;
+          const nextRaw = [...s.rawLogLines, ...lines].slice(-1500);
+          const nextTx = nextRaw.map((ln, idx) => parseChannelActivity(ln, idx));
+          const nextRx = { ...s.lastRxBySlot };
+          const nextLastRaw = { ...s.lastLiveRawBySlot };
+          const lastTx = nextTx[nextTx.length - 1];
+          if (lastTx) {
+            nextRx[lastTx.slotKey] = now;
+            nextLastRaw[lastTx.slotKey] = lastTx.raw;
+          }
+          updatedDemoSys = {
+            ...s,
+            rawLogLines: nextRaw,
+            parsedTransmissions: nextTx,
+            lastRxBySlot: nextRx,
+            lastLiveRawBySlot: nextLastRaw,
+          };
+          return updatedDemoSys;
+        })
+      );
+      setLastUpdatedAt(now);
+      const demoSys =
+        updatedDemoSys || systemsRef.current.find((s) => s.id === DEMO_SYSTEM_ID);
+      if (demoSys) {
+        void evaluateLocalNewLines(demoSys, lines);
+      }
+    },
+    [evaluateLocalNewLines]
+  );
+
+  useEffect(() => {
+    if (!demoRunning) return;
+    const timer = setInterval(() => {
+      pushDemoLines([generateDemoEventLine()]);
+    }, 1500);
+    return () => clearInterval(timer);
+  }, [demoRunning, pushDemoLines]);
+
+  function handleStartDemo() {
+    if (!systemsRef.current.some((s) => s.id === DEMO_SYSTEM_ID)) {
+      const demoSys = createDemoSystem();
+      setSystems((prev) => [demoSys, ...prev]);
+      setActiveSystemIds((prev) => new Set([DEMO_SYSTEM_ID, ...prev]));
+      setLastUpdatedAt(Date.now());
+    }
+    setDemoRunning(true);
+    notify('Simulador DSDPlus en vivo iniciado', 'success');
+  }
+
+  function handleStopDemo() {
+    setDemoRunning(false);
+    setSystems((prev) => prev.filter((s) => s.id !== DEMO_SYSTEM_ID));
+    setActiveSystemIds((prev) => {
+      const next = new Set(prev);
+      next.delete(DEMO_SYSTEM_ID);
+      return next;
+    });
+    notify('Simulador demo detenido', 'info');
+  }
+
+  function handleToggleWatch(key: string) {
+    setWatchlistKeys((prev) => {
+      const next = new Set(prev);
+      const added = !next.has(key);
+      if (added) next.add(key);
+      else next.delete(key);
+      try {
+        localStorage.setItem(WATCHLIST_STORAGE_KEY, JSON.stringify(Array.from(next)));
+      } catch {
+        // ignore
+      }
+      notify(added ? `Fijado en seguimiento (${key})` : `Quitado de fijados (${key})`, 'info');
+      return next;
+    });
+  }
+
+  function handleQuickCreateAlert(input: {
+    name: string;
+    matchType: AlertMatchType;
+    pattern: string;
+    systemId: string;
+  }) {
+    const exists = alertRulesRef.current.some(
+      (r) =>
+        r.matchType === input.matchType &&
+        r.pattern.toLowerCase() === input.pattern.toLowerCase() &&
+        (r.systemId === '__all__' || r.systemId === input.systemId)
+    );
+    if (exists) {
+      notify(`Ya existe una alerta activa para ${input.name}`, 'info');
+      return;
+    }
+    void handleCreateAlertRule({
+      name: input.name,
+      matchType: input.matchType,
+      pattern: input.pattern,
+      systemId: '__all__',
+      severity: 'high',
+      sound: true,
+      desktopNotify: false,
+    });
   }
 
   async function handleCreateAlertRule(input: {
@@ -1101,6 +1235,15 @@ export default function App() {
               onChangeFilter={setFilterType}
               unreadAlertsCount={unreadAlertsCount}
               isDark={isDark}
+              watchlistKeys={watchlistKeys}
+              onToggleWatch={handleToggleWatch}
+              onQuickCreateAlert={handleQuickCreateAlert}
+              demoActive={systems.some((s) => s.id === DEMO_SYSTEM_ID)}
+              demoRunning={demoRunning}
+              onStartDemo={handleStartDemo}
+              onToggleDemoRun={() => setDemoRunning((r) => !r)}
+              onInjectDemoEvent={(kind) => pushDemoLines([generateDemoEventLine(kind)])}
+              onStopDemo={handleStopDemo}
               onOpenConnect={() => setConnectOpen(true)}
               onOpenDiagnostic={() => setDiagOpen(true)}
               onCopyActiveLog={handleCopyActiveLog}
