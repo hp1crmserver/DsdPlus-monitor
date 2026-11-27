@@ -7,11 +7,11 @@ import {
   FolderOpen,
   Globe,
   Plus,
-  Radio,
   Settings,
   X,
 } from 'lucide-react';
 import type { DSDSystem } from '../types/dsdplus.ts';
+import { AppLogo } from './AppLogo.tsx';
 
 export type NavTab =
   | 'live'
@@ -57,12 +57,17 @@ export function Sidebar({
 }: SidebarProps) {
   const sidebarBody = (
     <div className="flex h-full flex-col bg-white dark:bg-[#0b1220] border-r border-slate-200 dark:border-slate-800 w-64 shrink-0 transition-colors">
-      <div className="flex items-center justify-between px-5 h-16 border-b border-slate-200 dark:border-slate-800">
+      <div className="flex items-center justify-between px-4 h-16 border-b border-slate-200 dark:border-slate-800">
         <div className="flex items-center gap-2.5 min-w-0">
-          <Radio className="w-5 h-5 text-sky-600 dark:text-[#38bdf8] shrink-0" />
-          <span className="text-base font-bold tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap truncate">
-            DSDPlus Monitor
-          </span>
+          <AppLogo className="w-8 h-8 shrink-0" />
+          <div className="flex items-center gap-1.5 min-w-0">
+            <span className="text-sm font-bold tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap truncate">
+              DSDPlus Monitor
+            </span>
+            <span className="font-mono text-[10px] font-semibold px-1.5 py-0.5 rounded bg-sky-50 dark:bg-sky-500/15 text-sky-700 dark:text-[#38bdf8] border border-sky-200 dark:border-sky-500/30 shrink-0">
+              v2.0
+            </span>
+          </div>
         </div>
         <button
           type="button"

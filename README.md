@@ -1,4 +1,4 @@
-# DSDPlus Monitor Remoto
+# DSDPlus Monitor Remoto v2.0
 
 Aplicación web para monitoreo en tiempo real de actividad **DSDPlus** (P25, DMR, NXDN, ProVoice, EDACS), visualización de ocupación de frecuencias, alertas configurables para señales de interés y soporte para nodos remotos.
 
@@ -115,3 +115,7 @@ jobs:
 ```
 
 En GitHub Pages la app detecta automáticamente el modo estático sin servidor y mantiene operativas las carpetas locales de DSDPlus, gráficos de ocupación, base de datos y alertas locales.
+
+---
+
+Desarrollado por **HP1CRM** · Contacto: [hp1crm@protonmail.com](mailto:hp1crm@protonmail.com)

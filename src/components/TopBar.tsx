@@ -1,5 +1,6 @@
 import { Menu, Monitor, Moon, Plus, RefreshCw, Sun, Volume2, VolumeX } from 'lucide-react';
 import type { NavTab } from './Sidebar.tsx';
+import { AppLogo } from './AppLogo.tsx';
 
 export type ThemeMode = 'system' | 'light' | 'dark';
 
@@ -62,7 +63,7 @@ export function TopBar({
 
   return (
     <header className="h-16 px-4 lg:px-6 bg-white dark:bg-[#0f172a] border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-4 sticky top-0 z-30 transition-colors">
-      <div className="flex items-center gap-3 min-w-0">
+      <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
         <button
           type="button"
           onClick={onOpenMobileMenu}
@@ -71,9 +72,15 @@ export function TopBar({
         >
           <Menu className="w-5 h-5" />
         </button>
-        <h1 className="text-sm sm:text-base font-semibold text-slate-900 dark:text-slate-100 truncate">
-          {TAB_TITLES[activeTab]}
-        </h1>
+        <AppLogo className="w-7 h-7 shrink-0 lg:hidden" />
+        <div className="flex items-center gap-2 min-w-0">
+          <h1 className="text-sm sm:text-base font-semibold text-slate-900 dark:text-slate-100 truncate">
+            {TAB_TITLES[activeTab]}
+          </h1>
+          <span className="font-mono text-[11px] font-semibold px-1.5 py-0.5 rounded bg-sky-50 dark:bg-sky-500/15 text-sky-700 dark:text-[#38bdf8] border border-sky-200 dark:border-sky-500/30 shrink-0">
+            v2.0
+          </span>
+        </div>
       </div>
 
       <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">

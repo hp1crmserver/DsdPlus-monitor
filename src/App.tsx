@@ -186,6 +186,7 @@ export default function App() {
 
   const [filterType, setFilterType] = useState<FilterType>('all');
   const [wsConnected, setWsConnected] = useState(false);
+  const [backendChecked, setBackendChecked] = useState(false);
   const [staticMode, setStaticMode] = useState(false);
   const [autoRefresh, setAutoRefresh] = useState(true);
   const [refreshIntervalMs, setRefreshIntervalMs] = useState(2000);
@@ -392,6 +393,7 @@ export default function App() {
       if (cancelled) return;
       setSystems([...restoredLocals, ...remoteSystems]);
       setActiveSystemIds(initialActive);
+      setBackendChecked(true);
       setLastUpdatedAt(Date.now());
     }
 
@@ -401,9 +403,9 @@ export default function App() {
     };
   }, []);
 
-  // WebSocket real-time stream (only when backend server is active)
+  // WebSocket real-time stream (only after backend availability is confirmed)
   useEffect(() => {
-    if (staticMode) return;
+    if (!backendChecked || staticMode) return;
     let ws: WebSocket | null = null;
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
     let closedByUnmount = false;
@@ -550,7 +552,7 @@ export default function App() {
       if (reconnectTimer) clearTimeout(reconnectTimer);
       ws?.close();
     };
-  }, [staticMode, triggerAlertNotification]);
+  }, [backendChecked, staticMode, triggerAlertNotification]);
 
   // Poll local File System Access folders
   const pollLocalFolders = useCallback(async () => {
@@ -1178,6 +1180,32 @@ export default function App() {
             />
           )}
         </main>
+
+        <footer className="border-t border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-[#0b1220]/80 px-4 lg:px-6 py-3 transition-colors">
+          <div className="max-w-[1600px] w-full mx-auto flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
+            <div className="flex items-center gap-2">
+              <span>DSDPlus Monitor Remoto</span>
+              <span className="font-mono text-[11px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                v2.0
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1">
+              <span>
+                Desarrollado por{' '}
+                <strong className="font-semibold text-slate-700 dark:text-slate-200">
+                  HP1CRM
+                </strong>
+              </span>
+              <span aria-hidden="true">·</span>
+              <a
+                href="mailto:hp1crm@protonmail.com"
+                className="text-sky-600 dark:text-[#38bdf8] hover:underline font-mono"
+              >
+                hp1crm@protonmail.com
+              </a>
+            </div>
+          </div>
+        </footer>
       </div>
 
       <ConnectSystemModal
