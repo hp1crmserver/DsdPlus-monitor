@@ -74,7 +74,81 @@ interface BootstrapNodePayload extends RemoteNodeInfo {
 
 const THEME_STORAGE_KEY = 'dsdplus-theme';
 const LOCAL_ALERTS_KEY = 'dsdplus-local-alerts';
+const LOCAL_REMOTE_NODES_KEY = 'dsdplus-local-remote-nodes';
+const EXTERNAL_SERVER_KEY = 'dsdplus-external-server';
 const WATCHLIST_STORAGE_KEY = 'dsdplus-watchlist';
+
+function getStoredExternalServer(): string {
+  try {
+    return localStorage.getItem(EXTERNAL_SERVER_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+function apiUrl(path: string, base: string): string {
+  const clean = path.startsWith('/') ? path : `/${path}`;
+  return base ? `${base.replace(/\/+$/, '')}${clean}` : `.${clean}`;
+}
+
+function wsUrl(base: string): string {
+  if (base) {
+    try {
+      const u = new URL(base);
+      const wsProto = u.protocol === 'https:' ? 'wss:' : 'ws:';
+      return `${wsProto}//${u.host}/ws`;
+    } catch {
+      // fallback below
+    }
+  }
+  const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+  return `${proto}//${window.location.host}/ws`;
+}
+
+function generateClientToken(): string {
+  const bytes = new Uint8Array(24);
+  if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
+    crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
+  }
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+function buildLocalTestLines(
+  preset: 'mixed' | 'emergency' | 'encrypted',
+  defaultProtocol?: string
+): string[] {
+  const now = new Date();
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const dateStr = `${now.getFullYear()}/${pad(now.getMonth() + 1)}/${pad(now.getDate())}`;
+  const timeStr = `${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
+  if (preset === 'emergency') {
+    return [
+      `${dateStr} ${timeStr} Emerg Group Call; TG=16001 [Bomberos Centro]; RID=410220 [Unidad Alfa-1]; Ch=12 Freq=460.1250 NAC=293 Site=1 RFSS=1 6.4s`,
+    ];
+  }
+  if (preset === 'encrypted') {
+    return [
+      `${dateStr} ${timeStr} Enc Group Call; TG=24500 [Operaciones Tácticas]; RID=778104 [Móvil 04]; Slot=1 CC=7 Freq=453.4750 AES-256 8.2s`,
+    ];
+  }
+  if (defaultProtocol === 'NXDN') {
+    return [
+      `${dateStr} ${timeStr} Group Call; TG=201 [Enlace Regional]; RID=2015 [Unidad NX-1]; Ch=6 Freq=154.7550 RAN=12 NXDN 4.5s`,
+    ];
+  }
+  if (defaultProtocol === 'DMR') {
+    return [
+      `${dateStr} ${timeStr} Group Call; TG=1010 [Despacho Urbano]; RID=330112 [Patrulla 12]; Slot=1 CC=4 Freq=155.4750 Site=1 4.8s`,
+      `${dateStr} ${timeStr} Group Call; TG=1025 [Tránsito Vial]; RID=330205 [Motorizada 5]; Slot=2 CC=4 Freq=155.4750 Site=1 3.6s`,
+    ];
+  }
+  return [
+    `${dateStr} ${timeStr} Group Call; TG=1010 [Despacho Urbano]; RID=330112 [Patrulla 12]; Slot=1 CC=4 Freq=155.4750 Site=1 4.8s`,
+    `${dateStr} ${timeStr} Group Call; TG=16001 [Protección Civil]; RID=410220 [Base Central]; Ch=4 Freq=851.5125 NAC=293 Site=2 RFSS=1 5.1s`,
+  ];
+}
 
 function getStoredWatchlist(): Set<string> {
   try {
@@ -228,6 +302,7 @@ export default function App() {
   const [wsConnected, setWsConnected] = useState(false);
   const [backendChecked, setBackendChecked] = useState(false);
   const [staticMode, setStaticMode] = useState(false);
+  const [externalServerUrl, setExternalServerUrl] = useState<string>(getStoredExternalServer);
   const [tcpIngestPort, setTcpIngestPort] = useState(20001);
   const [autoRefresh, setAutoRefresh] = useState(true);
   const [refreshIntervalMs, setRefreshIntervalMs] = useState(2000);
@@ -256,6 +331,9 @@ export default function App() {
 
   const staticModeRef = useRef(staticMode);
   staticModeRef.current = staticMode;
+
+  const externalServerUrlRef = useRef(externalServerUrl);
+  externalServerUrlRef.current = externalServerUrl;
 
   const notify = useCallback(
     (message: string, type: 'success' | 'info' | 'warning' | 'error' = 'info') => {
@@ -326,7 +404,7 @@ export default function App() {
                 )
               );
             } else {
-              fetch('./api/alert-events', {
+              fetch(apiUrl('/api/alert-events', externalServerUrlRef.current), {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ alert: alertEv }),
@@ -339,7 +417,7 @@ export default function App() {
     [triggerAlertNotification]
   );
 
-  // Persist local alert rules when running in static mode (e.g. GitHub Pages)
+  // Persist local alert rules and local remote nodes when running in static mode (e.g. GitHub Pages)
   useEffect(() => {
     if (!staticMode) return;
     try {
@@ -349,43 +427,84 @@ export default function App() {
     }
   }, [alertRules, staticMode]);
 
+  useEffect(() => {
+    if (!staticMode) return;
+    try {
+      localStorage.setItem(LOCAL_REMOTE_NODES_KEY, JSON.stringify(remoteNodes));
+    } catch {
+      // ignore
+    }
+  }, [remoteNodes, staticMode]);
+
   // Initial bootstrap: remote nodes + alert rules (with static GitHub Pages fallback)
   useEffect(() => {
     let cancelled = false;
+
+    async function fetchBootstrapFrom(base: string) {
+      const res = await fetch(apiUrl('/api/bootstrap', base));
+      const contentType = res.headers.get('content-type') || '';
+      if (res.ok && contentType.includes('application/json')) {
+        return (await res.json()) as {
+          nodes?: BootstrapNodePayload[];
+          alertRules?: AlertRule[];
+          alertEvents?: AlertTriggerEvent[];
+          tcpIngestPort?: number;
+        };
+      }
+      return null;
+    }
 
     async function init() {
       let backendAvailable = false;
       let bootNodes: BootstrapNodePayload[] = [];
       let bootRules: AlertRule[] = [];
       let bootEvents: AlertTriggerEvent[] = [];
+      let resolvedBase = '';
 
-      try {
-        const res = await fetch('./api/bootstrap');
-        const contentType = res.headers.get('content-type') || '';
-        if (res.ok && contentType.includes('application/json')) {
-          const bootRes = (await res.json()) as {
-            nodes?: BootstrapNodePayload[];
-            alertRules?: AlertRule[];
-            alertEvents?: AlertTriggerEvent[];
-            tcpIngestPort?: number;
-          };
-          backendAvailable = true;
-          bootNodes = Array.isArray(bootRes.nodes) ? bootRes.nodes : [];
-          bootRules = Array.isArray(bootRes.alertRules) ? bootRes.alertRules : [];
-          bootEvents = Array.isArray(bootRes.alertEvents) ? bootRes.alertEvents : [];
-          if (typeof bootRes.tcpIngestPort === 'number') {
-            setTcpIngestPort(bootRes.tcpIngestPort);
+      const savedBase = getStoredExternalServer();
+      const candidates = savedBase ? ['', savedBase] : [''];
+
+      for (const base of candidates) {
+        for (let attempt = 0; attempt < (base === '' ? 2 : 1); attempt++) {
+          try {
+            const bootRes = await fetchBootstrapFrom(base);
+            if (bootRes) {
+              backendAvailable = true;
+              resolvedBase = base;
+              bootNodes = Array.isArray(bootRes.nodes) ? bootRes.nodes : [];
+              bootRules = Array.isArray(bootRes.alertRules) ? bootRes.alertRules : [];
+              bootEvents = Array.isArray(bootRes.alertEvents) ? bootRes.alertEvents : [];
+              if (typeof bootRes.tcpIngestPort === 'number') {
+                setTcpIngestPort(bootRes.tcpIngestPort);
+              }
+              break;
+            }
+          } catch {
+            // retry once for transient startup
+          }
+          if (!backendAvailable && base === '' && attempt === 0) {
+            await new Promise((r) => setTimeout(r, 400));
           }
         }
-      } catch {
-        backendAvailable = false;
+        if (backendAvailable) break;
       }
 
       const localPrefs = await loadLocalSystemsPrefs();
       if (cancelled) return;
 
-      if (!backendAvailable) {
+      if (backendAvailable) {
+        setExternalServerUrl(resolvedBase);
+      } else {
         setStaticMode(true);
+        try {
+          const storedNodes = localStorage.getItem(LOCAL_REMOTE_NODES_KEY);
+          if (storedNodes) {
+            const parsedNodes = JSON.parse(storedNodes) as BootstrapNodePayload[];
+            if (Array.isArray(parsedNodes)) bootNodes = parsedNodes;
+          }
+        } catch {
+          bootNodes = [];
+        }
         try {
           const stored = localStorage.getItem(LOCAL_ALERTS_KEY);
           if (stored) {
@@ -459,8 +578,7 @@ export default function App() {
 
     function connect() {
       if (closedByUnmount || staticModeRef.current) return;
-      const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      ws = new WebSocket(`${proto}//${window.location.host}/ws`);
+      ws = new WebSocket(wsUrl(externalServerUrl));
 
       ws.onopen = () => {
         setWsConnected(true);
@@ -616,7 +734,7 @@ export default function App() {
       if (reconnectTimer) clearTimeout(reconnectTimer);
       ws?.close();
     };
-  }, [backendChecked, staticMode, triggerAlertNotification]);
+  }, [backendChecked, staticMode, externalServerUrl, triggerAlertNotification]);
 
   // Poll local File System Access folders
   const pollLocalFolders = useCallback(async () => {
@@ -758,6 +876,61 @@ export default function App() {
     }
   }
 
+  async function handleConnectExternalServer(rawUrl: string): Promise<boolean> {
+    const trimmed = rawUrl.trim().replace(/\/+$/, '');
+    if (!/^https?:\/\//i.test(trimmed)) {
+      notify('La URL del servidor debe comenzar con http:// o https://', 'warning');
+      return false;
+    }
+    try {
+      const res = await fetch(apiUrl('/api/bootstrap', trimmed));
+      const contentType = res.headers.get('content-type') || '';
+      if (!res.ok || !contentType.includes('application/json')) {
+        notify('El servidor no respondió con la API de DSDPlus Monitor', 'error');
+        return false;
+      }
+      const bootRes = (await res.json()) as {
+        nodes?: BootstrapNodePayload[];
+        alertRules?: AlertRule[];
+        alertEvents?: AlertTriggerEvent[];
+        tcpIngestPort?: number;
+      };
+      const bootNodes = Array.isArray(bootRes.nodes) ? bootRes.nodes : [];
+      const bootRules = Array.isArray(bootRes.alertRules) ? bootRes.alertRules : [];
+      const bootEvents = Array.isArray(bootRes.alertEvents) ? bootRes.alertEvents : [];
+
+      try {
+        localStorage.setItem(EXTERNAL_SERVER_KEY, trimmed);
+      } catch {
+        // ignore
+      }
+      setExternalServerUrl(trimmed);
+      setStaticMode(false);
+      if (typeof bootRes.tcpIngestPort === 'number') {
+        setTcpIngestPort(bootRes.tcpIngestPort);
+      }
+      setRemoteNodes(bootNodes);
+      if (bootRules.length) setAlertRules(bootRules);
+      setAlertEvents(bootEvents);
+
+      const remoteSystems = bootNodes.map(remoteNodeToSystem);
+      setSystems((prev) => {
+        const locals = prev.filter((s) => s.source === 'local');
+        return [...locals, ...remoteSystems];
+      });
+      setActiveSystemIds((prev) => new Set([...prev, ...remoteSystems.map((s) => s.id)]));
+      setLastUpdatedAt(Date.now());
+      notify(`Conectado al servidor Node.js en ${trimmed}`, 'success');
+      return true;
+    } catch {
+      notify(
+        'No se pudo conectar con el servidor remoto (verifica URL, puerto y CORS/HTTPS)',
+        'error'
+      );
+      return false;
+    }
+  }
+
   async function handleCreateRemoteNode(input: {
     name: string;
     location: string;
@@ -767,11 +940,73 @@ export default function App() {
     host: string;
     port: number;
   }) {
+    let targetBase = externalServerUrlRef.current;
+
     if (staticMode) {
-      notify('Los nodos remotos requieren ejecutar el servidor Node.js', 'warning');
-      return;
+      if (input.transportProtocol === 'http' || input.transportProtocol === 'https') {
+        const omitPort =
+          (input.transportProtocol === 'https' && input.port === 443) ||
+          (input.transportProtocol === 'http' && input.port === 80);
+        const candidateBase = `${input.transportProtocol}://${input.host}${
+          omitPort ? '' : `:${input.port}`
+        }`;
+        try {
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), 1600);
+          const probe = await fetch(`${candidateBase}/api/health`, {
+            signal: controller.signal,
+          });
+          clearTimeout(timer);
+          if (probe.ok) {
+            await handleConnectExternalServer(candidateBase);
+            targetBase = candidateBase;
+          }
+        } catch {
+          // Continue with local browser-saved remote node below
+        }
+      }
+
+      if (!targetBase) {
+        const token = generateClientToken();
+        const detectedProto =
+          input.defaultProtocol && input.defaultProtocol !== 'Auto'
+            ? input.defaultProtocol
+            : null;
+        const localNode: BootstrapNodePayload = {
+          id: `node_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+          name: input.name,
+          color: input.color,
+          location: input.location || 'Remoto',
+          defaultProtocol: input.defaultProtocol || 'Auto',
+          detectedProtocol: detectedProto,
+          detectedProtocols: detectedProto ? [detectedProto] : [],
+          transportProtocol: input.transportProtocol,
+          host: input.host,
+          port: input.port,
+          createdAt: Date.now(),
+          lastSeenAt: null,
+          totalEvents: 0,
+          tokenPreview: `${token.slice(0, 6)}...${token.slice(-4)}`,
+          activeFrequency: null,
+          sourceFile: null,
+          rawLogLines: [],
+          parsedTransmissions: [],
+          files: {},
+        };
+
+        setRecentCreatedToken({ nodeId: localNode.id, token });
+        setRemoteNodes((prev) => [...prev, localNode]);
+        setSystems((prev) => [...prev, remoteNodeToSystem(localNode)]);
+        setActiveSystemIds((prev) => new Set([...prev, localNode.id]));
+        notify(
+          `Nodo remoto "${localNode.name}" (${input.transportProtocol.toUpperCase()} ${input.host}:${input.port}) guardado localmente`,
+          'success'
+        );
+        return;
+      }
     }
-    const res = await fetch('./api/nodes', {
+
+    const res = await fetch(apiUrl('/api/nodes', targetBase), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(input),
@@ -805,9 +1040,18 @@ export default function App() {
   }
 
   async function handleDeleteRemoteNode(nodeId: string) {
-    const res = await fetch(`./api/nodes/${encodeURIComponent(nodeId)}`, {
-      method: 'DELETE',
-    });
+    if (staticMode) {
+      setRemoteNodes((prev) => prev.filter((n) => n.id !== nodeId));
+      setSystems((prev) => prev.filter((s) => s.id !== nodeId));
+      notify('Nodo remoto eliminado', 'info');
+      return;
+    }
+    const res = await fetch(
+      apiUrl(`/api/nodes/${encodeURIComponent(nodeId)}`, externalServerUrlRef.current),
+      {
+        method: 'DELETE',
+      }
+    );
     if (!res.ok) {
       notify('No se pudo eliminar el nodo remoto', 'error');
       return;
@@ -821,11 +1065,76 @@ export default function App() {
     nodeId: string,
     preset: 'mixed' | 'emergency' | 'encrypted'
   ) {
-    const res = await fetch(`./api/nodes/${encodeURIComponent(nodeId)}/test-signal`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ preset }),
-    });
+    if (staticMode) {
+      const targetNode = remoteNodes.find((n) => n.id === nodeId);
+      const sampleLines = buildLocalTestLines(preset, targetNode?.defaultProtocol);
+      const now = Date.now();
+      const addedTx = sampleLines.map((ln, i) => {
+        const p = parseChannelActivity(ln, i);
+        if (!p.timestampMs) p.timestampMs = now;
+        return p;
+      });
+      let updatedSysForAlerts: DSDSystem | null = null;
+      setSystems((prev) =>
+        prev.map((s) => {
+          if (s.id !== nodeId) return s;
+          const nextRaw = [...s.rawLogLines, ...sampleLines].slice(-1500);
+          const nextTx = [...s.parsedTransmissions, ...addedTx].slice(-1500);
+          const nextRx = { ...s.lastRxBySlot };
+          const nextLastRaw = { ...s.lastLiveRawBySlot };
+          for (const t of addedTx) {
+            nextRx[t.slotKey] = now;
+            nextLastRaw[t.slotKey] = t.raw;
+          }
+          updatedSysForAlerts = withDetectedProtocols({
+            ...s,
+            online: true,
+            lastSeenAt: now,
+            totalRemoteEvents: (s.totalRemoteEvents || 0) + sampleLines.length,
+            rawLogLines: nextRaw,
+            parsedTransmissions: nextTx,
+            lastRxBySlot: nextRx,
+            lastLiveRawBySlot: nextLastRaw,
+          });
+          return updatedSysForAlerts;
+        })
+      );
+      setRemoteNodes((prev) =>
+        prev.map((n) => {
+          if (n.id !== nodeId) return n;
+          const detected = updatedSysForAlerts
+            ? detectSystemProtocols(updatedSysForAlerts)
+            : { primary: n.detectedProtocol || null, all: n.detectedProtocols || [] };
+          const lastFreq = addedTx[addedTx.length - 1]?.frequency || n.activeFrequency;
+          return {
+            ...n,
+            lastSeenAt: now,
+            totalEvents: n.totalEvents + sampleLines.length,
+            activeFrequency: lastFreq,
+            detectedProtocol: detected.primary,
+            detectedProtocols: detected.all,
+          };
+        })
+      );
+      if (updatedSysForAlerts) {
+        await evaluateLocalNewLines(updatedSysForAlerts, sampleLines);
+      }
+      setLastUpdatedAt(now);
+      notify('Señal de prueba inyectada localmente', 'success');
+      return;
+    }
+
+    const res = await fetch(
+      apiUrl(
+        `/api/nodes/${encodeURIComponent(nodeId)}/test-signal`,
+        externalServerUrlRef.current
+      ),
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ preset }),
+      }
+    );
     if (!res.ok) {
       notify('Error enviando señal de prueba', 'error');
       return;
@@ -846,12 +1155,22 @@ export default function App() {
   async function handleRenameSystem(sysId: string, newName: string) {
     const target = systems.find((s) => s.id === sysId);
     if (!target) return;
-    if (target.source === 'remote') {
-      await fetch(`./api/nodes/${encodeURIComponent(sysId)}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: newName }),
-      });
+    if (target.source === 'remote' && !staticMode) {
+      await fetch(
+        apiUrl(`/api/nodes/${encodeURIComponent(sysId)}`, externalServerUrlRef.current),
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: newName }),
+        }
+      );
+    } else if (target.source === 'remote') {
+      setRemoteNodes((prev) =>
+        prev.map((n) => (n.id === sysId ? { ...n, name: newName } : n))
+      );
+      setSystems((prev) =>
+        prev.map((s) => (s.id === sysId ? { ...s, name: newName } : s))
+      );
     } else {
       const next = systems.map((s) => (s.id === sysId ? { ...s, name: newName } : s));
       setSystems(next);
@@ -1018,7 +1337,7 @@ export default function App() {
       return;
     }
 
-    const res = await fetch('./api/alerts', {
+    const res = await fetch(apiUrl('/api/alerts', externalServerUrlRef.current), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(input),
@@ -1042,11 +1361,14 @@ export default function App() {
       );
       return;
     }
-    const res = await fetch(`./api/alerts/${encodeURIComponent(rule.id)}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ [field]: !rule[field] }),
-    });
+    const res = await fetch(
+      apiUrl(`/api/alerts/${encodeURIComponent(rule.id)}`, externalServerUrlRef.current),
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ [field]: !rule[field] }),
+      }
+    );
     if (!res.ok) return;
     const data = (await res.json()) as { rule: AlertRule };
     setAlertRules((prev) => prev.map((r) => (r.id === rule.id ? data.rule : r)));
@@ -1058,9 +1380,12 @@ export default function App() {
       notify('Regla eliminada', 'info');
       return;
     }
-    const res = await fetch(`./api/alerts/${encodeURIComponent(ruleId)}`, {
-      method: 'DELETE',
-    });
+    const res = await fetch(
+      apiUrl(`/api/alerts/${encodeURIComponent(ruleId)}`, externalServerUrlRef.current),
+      {
+        method: 'DELETE',
+      }
+    );
     if (!res.ok) return;
     setAlertRules((prev) => prev.filter((r) => r.id !== ruleId));
     notify('Regla eliminada', 'info');
@@ -1068,7 +1393,10 @@ export default function App() {
 
   async function handleAckAlert(id: string) {
     if (!staticMode) {
-      await fetch(`./api/alert-events/${encodeURIComponent(id)}/ack`, { method: 'POST' });
+      await fetch(
+        apiUrl(`/api/alert-events/${encodeURIComponent(id)}/ack`, externalServerUrlRef.current),
+        { method: 'POST' }
+      );
     }
     setAlertEvents((prev) =>
       prev.map((a) => (a.id === id ? { ...a, acknowledged: true } : a))
@@ -1077,14 +1405,18 @@ export default function App() {
 
   async function handleAckAllAlerts() {
     if (!staticMode) {
-      await fetch('./api/alert-events/ack-all', { method: 'POST' });
+      await fetch(apiUrl('/api/alert-events/ack-all', externalServerUrlRef.current), {
+        method: 'POST',
+      });
     }
     setAlertEvents((prev) => prev.map((a) => ({ ...a, acknowledged: true })));
   }
 
   async function handleClearAlertEvents() {
     if (!staticMode) {
-      await fetch('./api/alert-events', { method: 'DELETE' });
+      await fetch(apiUrl('/api/alert-events', externalServerUrlRef.current), {
+        method: 'DELETE',
+      });
     }
     setAlertEvents([]);
   }
@@ -1184,7 +1516,9 @@ export default function App() {
   async function handleManualRefresh() {
     await pollLocalFolders();
     if (!staticMode) {
-      const res = await fetch('./api/bootstrap').catch(() => null);
+      const res = await fetch(
+        apiUrl('/api/bootstrap', externalServerUrlRef.current)
+      ).catch(() => null);
       if (res && res.ok) {
         const data = (await res.json()) as { nodes?: BootstrapNodePayload[] };
         if (Array.isArray(data.nodes)) {
@@ -1332,8 +1666,10 @@ export default function App() {
             <RemoteMonitoringView
               nodes={remoteNodes}
               staticMode={staticMode}
+              externalServerUrl={externalServerUrl}
               defaultTcpPort={tcpIngestPort}
               recentCreatedToken={recentCreatedToken}
+              onConnectExternalServer={handleConnectExternalServer}
               onCreateNode={handleCreateRemoteNode}
               onDeleteNode={handleDeleteRemoteNode}
               onSendTestSignal={handleSendTestSignal}

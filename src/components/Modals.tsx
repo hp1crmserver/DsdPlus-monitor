@@ -345,7 +345,7 @@ export function ConnectSystemModal({
           ) : (
             <div className="rounded-lg bg-slate-50 dark:bg-[#0f172a] border border-slate-200 dark:border-slate-800 p-3 text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
               {staticMode
-                ? 'Los nodos remotos requieren ejecutar el servidor Node.js (npm start o Docker).'
+                ? `Modo sin servidor local: si ${transportProtocol.toUpperCase()} apunta a un servidor Node.js externo activo se vinculará en vivo; si no, el nodo y su script conector se guardarán localmente en este navegador.`
                 : `Se creará un nodo remoto configurado para ${transportProtocol.toUpperCase()} en ${
                     hostClean || 'este servidor'
                   }:${port || defaultTcpPort} con token seguro y script conector listo para descargar.`}
@@ -365,7 +365,7 @@ export function ConnectSystemModal({
               disabled={
                 busy ||
                 (mode === 'local' && !fsSupported) ||
-                (mode === 'remote' && (staticMode || !hostValid || !portValid))
+                (mode === 'remote' && (!hostValid || !portValid))
               }
               className="px-4 py-2 rounded-lg bg-sky-600 hover:bg-sky-700 dark:bg-[#38bdf8] dark:hover:bg-[#22d3ee] text-white dark:text-[#0f172a] font-semibold text-xs disabled:opacity-40"
             >

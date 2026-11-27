@@ -19,8 +19,10 @@ import {
 interface RemoteMonitoringViewProps {
   nodes: RemoteNodeInfo[];
   staticMode: boolean;
+  externalServerUrl: string;
   defaultTcpPort?: number;
   recentCreatedToken: { nodeId: string; token: string } | null;
+  onConnectExternalServer: (url: string) => Promise<boolean>;
   onCreateNode: (input: {
     name: string;
     location: string;
@@ -89,14 +91,20 @@ function formatNodeEndpoint(node: RemoteNodeInfo, fallbackHost: string, tcpPort:
 export function RemoteMonitoringView({
   nodes,
   staticMode,
+  externalServerUrl,
   defaultTcpPort = 20001,
   recentCreatedToken,
+  onConnectExternalServer,
   onCreateNode,
   onDeleteNode,
   onSendTestSignal,
   onNotify,
 }: RemoteMonitoringViewProps) {
   const initialTransport = getInitialTransport();
+  const [serverUrlInput, setServerUrlInput] = useState(
+    externalServerUrl || 'http://127.0.0.1:3000'
+  );
+  const [connectingServer, setConnectingServer] = useState(false);
   const [name, setName] = useState('');
   const [location, setLocation] = useState('');
   const [defaultProtocol, setDefaultProtocol] = useState('Auto');
@@ -406,8 +414,37 @@ while True:
   return (
     <div className="space-y-6">
       {staticMode && (
-        <div className="rounded-xl bg-amber-50 dark:bg-[#1e293b] border border-amber-300 dark:border-[#fbbf24]/50 p-4 text-xs text-amber-900 dark:text-slate-200 leading-relaxed">
-          Esta instancia está corriendo en modo estático sin servidor Node.js (por ejemplo, GitHub Pages). El monitoreo de carpetas locales de DSDPlus funciona completamente en este navegador; para recibir ingesta remota vía TCP, HTTP/HTTPS o WebSocket, ejecuta el servidor incluido con <code className="font-mono font-semibold">npm start</code> o mediante Docker.
+        <div className="rounded-xl bg-amber-50 dark:bg-[#1e293b] border border-amber-300 dark:border-[#fbbf24]/50 p-4 space-y-3">
+          <p className="text-xs text-amber-900 dark:text-slate-200 leading-relaxed">
+            No se detectó un servidor Node.js en este origen (por ejemplo, GitHub Pages). Puedes
+            conectar aquí la URL de un servidor remoto ejecutando{' '}
+            <code className="font-mono font-semibold">npm start</code>, o crear nodos abajo para
+            generar scripts conectores y probar señales localmente.
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              type="url"
+              value={serverUrlInput}
+              onChange={(e) => setServerUrlInput(e.target.value)}
+              placeholder="http://192.168.1.50:3000 o https://tu-servidor.com"
+              className="flex-1 min-w-[240px] bg-white dark:bg-[#0f172a] border border-amber-300 dark:border-slate-700 rounded-lg px-3 py-1.5 text-xs font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500 dark:focus:border-[#38bdf8]"
+            />
+            <button
+              type="button"
+              disabled={connectingServer || !serverUrlInput.trim()}
+              onClick={async () => {
+                setConnectingServer(true);
+                try {
+                  await onConnectExternalServer(serverUrlInput.trim());
+                } finally {
+                  setConnectingServer(false);
+                }
+              }}
+              className="px-3.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 dark:bg-[#38bdf8] dark:hover:bg-[#22d3ee] text-white dark:text-[#0f172a] font-semibold text-xs disabled:opacity-50"
+            >
+              {connectingServer ? 'Conectando...' : 'Conectar servidor'}
+            </button>
+          </div>
         </div>
       )}
 
@@ -566,7 +603,7 @@ while True:
 
           <button
             type="submit"
-            disabled={creating || staticMode || !hostValid || !portValid}
+            disabled={creating || !hostValid || !portValid}
             className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-sky-600 hover:bg-sky-700 dark:bg-[#38bdf8] dark:hover:bg-[#22d3ee] text-white dark:text-[#0f172a] font-semibold text-sm transition-colors disabled:opacity-50"
           >
             <Plus className="w-4 h-4" />
