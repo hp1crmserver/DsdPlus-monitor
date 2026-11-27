@@ -6,6 +6,7 @@ import {
   type FreqEntry,
   type KnownFileName,
   type P25Entry,
+  type RemoteTransportProtocol,
   type SimpleEntry,
   type SiteEntry,
 } from '../types/dsdplus.ts';
@@ -16,6 +17,7 @@ interface ConnectSystemModalProps {
   open: boolean;
   staticMode: boolean;
   defaultColor: string;
+  defaultTcpPort?: number;
   onClose: () => void;
   onConnectLocal: (name: string, color: string) => Promise<void>;
   onConnectRemote: (input: {
@@ -23,30 +25,95 @@ interface ConnectSystemModalProps {
     location: string;
     defaultProtocol: string;
     color: string;
+    transportProtocol: RemoteTransportProtocol;
+    host: string;
+    port: number;
   }) => Promise<void>;
+}
+
+function getInitialTransport(): RemoteTransportProtocol {
+  if (typeof window !== 'undefined' && window.location.protocol === 'http:') {
+    return 'http';
+  }
+  return 'https';
+}
+
+function getInitialHost(): string {
+  if (typeof window !== 'undefined' && window.location.hostname) {
+    return window.location.hostname;
+  }
+  return '127.0.0.1';
+}
+
+function getDefaultPortForTransport(
+  proto: RemoteTransportProtocol,
+  tcpPort: number
+): string {
+  if (proto === 'tcp') return String(tcpPort);
+  if (proto === 'http') {
+    if (
+      typeof window !== 'undefined' &&
+      window.location.protocol === 'http:' &&
+      window.location.port
+    ) {
+      return window.location.port;
+    }
+    return '3000';
+  }
+  if (
+    typeof window !== 'undefined' &&
+    window.location.protocol === 'https:' &&
+    window.location.port
+  ) {
+    return window.location.port;
+  }
+  return '443';
 }
 
 export function ConnectSystemModal({
   open,
   staticMode,
   defaultColor,
+  defaultTcpPort = 20001,
   onClose,
   onConnectLocal,
   onConnectRemote,
 }: ConnectSystemModalProps) {
+  const initialTransport = getInitialTransport();
   const [mode, setMode] = useState<'local' | 'remote'>('local');
   const [name, setName] = useState('');
   const [location, setLocation] = useState('');
-  const [protocol, setProtocol] = useState('P25');
+  const [protocol, setProtocol] = useState('Auto');
+  const [transportProtocol, setTransportProtocol] =
+    useState<RemoteTransportProtocol>(initialTransport);
+  const [host, setHost] = useState<string>(getInitialHost);
+  const [port, setPort] = useState<string>(() =>
+    getDefaultPortForTransport(initialTransport, defaultTcpPort)
+  );
+  const [portTouched, setPortTouched] = useState(false);
   const [color, setColor] = useState(defaultColor);
   const [busy, setBusy] = useState(false);
 
   if (!open) return null;
 
   const fsSupported = isFileSystemAccessSupported();
+  const parsedPort = Number(port);
+  const portValid =
+    Number.isInteger(parsedPort) && parsedPort >= 1 && parsedPort <= 65535;
+  const hostClean = host.trim();
+  const hostValid =
+    hostClean.length > 0 && /^[a-zA-Z0-9._:\-\[\]]{1,120}$/.test(hostClean);
+
+  function handleSelectTransport(next: RemoteTransportProtocol) {
+    setTransportProtocol(next);
+    if (!portTouched) {
+      setPort(getDefaultPortForTransport(next, defaultTcpPort));
+    }
+  }
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
+    if (mode === 'remote' && (!hostValid || !portValid)) return;
     setBusy(true);
     try {
       if (mode === 'local') {
@@ -57,19 +124,33 @@ export function ConnectSystemModal({
           location: location.trim() || 'Estación remota',
           defaultProtocol: protocol,
           color,
+          transportProtocol,
+          host: hostClean,
+          port: parsedPort,
         });
       }
       setName('');
       setLocation('');
+      setPortTouched(false);
       onClose();
     } finally {
       setBusy(false);
     }
   }
 
+  const endpointPreview =
+    transportProtocol === 'tcp'
+      ? `tcp://${hostClean || 'host'}:${port || defaultTcpPort}`
+      : `${transportProtocol}://${hostClean || 'host'}${
+          (transportProtocol === 'https' && port === '443') ||
+          (transportProtocol === 'http' && port === '80')
+            ? ''
+            : `:${port || '3000'}`
+        }/api/ingest/<nodeId>`;
+
   return (
     <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
-      <div className="w-full max-w-lg rounded-xl bg-white dark:bg-[#1e293b] border border-slate-200 dark:border-slate-700 p-6 space-y-5">
+      <div className="w-full max-w-lg rounded-xl bg-white dark:bg-[#1e293b] border border-slate-200 dark:border-slate-700 p-6 space-y-5 max-h-[92vh] overflow-y-auto">
         <div className="flex items-center justify-between">
           <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
             Conectar sistema DSDPlus
@@ -128,35 +209,110 @@ export function ConnectSystemModal({
           </div>
 
           {mode === 'remote' && (
-            <div className="grid grid-cols-2 gap-3">
+            <>
               <div>
                 <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                  Ubicación
+                  Protocolo de transporte
                 </label>
-                <input
-                  type="text"
-                  value={location}
-                  onChange={(e) => setLocation(e.target.value)}
-                  placeholder="Ej. Cerro Sur"
-                  className="w-full bg-slate-50 dark:bg-[#0f172a] border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-900 dark:text-slate-100"
-                />
+                <div className="grid grid-cols-3 gap-1.5 bg-slate-100 dark:bg-[#0f172a] p-1 rounded-lg border border-slate-200 dark:border-slate-700">
+                  {(['https', 'http', 'tcp'] as RemoteTransportProtocol[]).map((tp) => (
+                    <button
+                      key={tp}
+                      type="button"
+                      onClick={() => handleSelectTransport(tp)}
+                      className={`py-1.5 rounded-md text-xs font-mono font-semibold uppercase transition-colors ${
+                        transportProtocol === tp
+                          ? 'bg-sky-600 dark:bg-[#38bdf8] text-white dark:text-[#0f172a]'
+                          : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                      }`}
+                    >
+                      {tp}
+                    </button>
+                  ))}
+                </div>
               </div>
-              <div>
-                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                  Protocolo
-                </label>
-                <select
-                  value={protocol}
-                  onChange={(e) => setProtocol(e.target.value)}
-                  className="w-full bg-slate-50 dark:bg-[#0f172a] border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-900 dark:text-slate-100"
-                >
-                  <option value="P25">P25</option>
-                  <option value="DMR">DMR</option>
-                  <option value="NXDN">NXDN</option>
-                  <option value="ProVoice">ProVoice</option>
-                </select>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    Dirección IP / Host
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={host}
+                    onChange={(e) => setHost(e.target.value)}
+                    placeholder="Ej. 192.168.1.50 o radio.midominio.com"
+                    className={`w-full bg-slate-50 dark:bg-[#0f172a] border rounded-lg px-3 py-2 text-sm font-mono text-slate-900 dark:text-slate-100 focus:outline-none ${
+                      hostValid
+                        ? 'border-slate-200 dark:border-slate-700 focus:border-sky-500 dark:focus:border-[#38bdf8]'
+                        : 'border-red-400 dark:border-[#f87171]'
+                    }`}
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    Puerto
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={65535}
+                    required
+                    value={port}
+                    onChange={(e) => {
+                      setPortTouched(true);
+                      setPort(e.target.value);
+                    }}
+                    placeholder="20001"
+                    className={`w-full bg-slate-50 dark:bg-[#0f172a] border rounded-lg px-3 py-2 text-sm font-mono tabular-nums text-slate-900 dark:text-slate-100 focus:outline-none ${
+                      portValid
+                        ? 'border-slate-200 dark:border-slate-700 focus:border-sky-500 dark:focus:border-[#38bdf8]'
+                        : 'border-red-400 dark:border-[#f87171]'
+                    }`}
+                  />
+                </div>
               </div>
-            </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    Ubicación
+                  </label>
+                  <input
+                    type="text"
+                    value={location}
+                    onChange={(e) => setLocation(e.target.value)}
+                    placeholder="Ej. Cerro Sur"
+                    className="w-full bg-slate-50 dark:bg-[#0f172a] border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-900 dark:text-slate-100"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    Protocolo DSDPlus
+                  </label>
+                  <select
+                    value={protocol}
+                    onChange={(e) => setProtocol(e.target.value)}
+                    className="w-full bg-slate-50 dark:bg-[#0f172a] border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-900 dark:text-slate-100"
+                  >
+                    <option value="Auto">Detección automática</option>
+                    <option value="P25">P25</option>
+                    <option value="DMR">DMR</option>
+                    <option value="NXDN">NXDN</option>
+                    <option value="ProVoice">ProVoice</option>
+                    <option value="EDACS">EDACS</option>
+                    <option value="D-Star">D-Star</option>
+                    <option value="YSF">YSF</option>
+                    <option value="TETRA">TETRA</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="rounded-lg bg-slate-100 dark:bg-[#0b1220] border border-slate-200 dark:border-slate-800 px-3 py-2 text-[11px] font-mono text-slate-600 dark:text-slate-300 truncate">
+                Endpoint: <span className="text-sky-700 dark:text-[#38bdf8]">{endpointPreview}</span>
+              </div>
+            </>
           )}
 
           <div>
@@ -183,14 +339,16 @@ export function ConnectSystemModal({
           {mode === 'local' ? (
             <div className="rounded-lg bg-slate-50 dark:bg-[#0f172a] border border-slate-200 dark:border-slate-800 p-3 text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
               {fsSupported
-                ? 'Se abrirá el selector de carpetas del navegador para leer los archivos .event, .radios y .groups de tu instalación local de DSDPlus con permisos de lectura y escritura.'
+                ? 'Se abrirá el selector de carpetas del navegador para detectar automáticamente el protocolo y leer los archivos .event, .radios y .groups de DSDPlus.'
                 : 'Tu navegador no soporta File System Access API (usa Chrome o Edge de escritorio), o utiliza el modo Nodo Remoto.'}
             </div>
           ) : (
             <div className="rounded-lg bg-slate-50 dark:bg-[#0f172a] border border-slate-200 dark:border-slate-800 p-3 text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
               {staticMode
                 ? 'Los nodos remotos requieren ejecutar el servidor Node.js (npm start o Docker).'
-                : 'Se creará un nodo remoto con token seguro y podrás descargar el script conector para Windows PowerShell o Python desde la pestaña Monitoreo Remoto.'}
+                : `Se creará un nodo remoto configurado para ${transportProtocol.toUpperCase()} en ${
+                    hostClean || 'este servidor'
+                  }:${port || defaultTcpPort} con token seguro y script conector listo para descargar.`}
             </div>
           )}
 
@@ -204,7 +362,11 @@ export function ConnectSystemModal({
             </button>
             <button
               type="submit"
-              disabled={busy || (mode === 'local' && !fsSupported) || (mode === 'remote' && staticMode)}
+              disabled={
+                busy ||
+                (mode === 'local' && !fsSupported) ||
+                (mode === 'remote' && (staticMode || !hostValid || !portValid))
+              }
               className="px-4 py-2 rounded-lg bg-sky-600 hover:bg-sky-700 dark:bg-[#38bdf8] dark:hover:bg-[#22d3ee] text-white dark:text-[#0f172a] font-semibold text-xs disabled:opacity-40"
             >
               {mode === 'local' ? 'Elegir carpeta y conectar' : 'Crear nodo remoto'}
@@ -237,7 +399,7 @@ export function ManageSystemsModal({
 
   return (
     <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
-      <div className="w-full max-w-lg rounded-xl bg-white dark:bg-[#1e293b] border border-slate-200 dark:border-slate-700 p-6 space-y-4">
+      <div className="w-full max-w-xl rounded-xl bg-white dark:bg-[#1e293b] border border-slate-200 dark:border-slate-700 p-6 space-y-4">
         <div className="flex items-center justify-between">
           <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
             Gestionar sistemas
@@ -260,7 +422,7 @@ export function ManageSystemsModal({
             systems.map((sys) => (
               <div
                 key={sys.id}
-                className="flex items-center gap-3 p-2.5 rounded-lg bg-slate-50 dark:bg-[#0f172a] border border-slate-200 dark:border-slate-800"
+                className="flex flex-wrap items-center gap-2.5 p-2.5 rounded-lg bg-slate-50 dark:bg-[#0f172a] border border-slate-200 dark:border-slate-800"
               >
                 <span
                   className="w-3 h-3 rounded-full shrink-0"
@@ -273,10 +435,17 @@ export function ManageSystemsModal({
                     const v = e.target.value.trim();
                     if (v && v !== sys.name) onRenameSystem(sys.id, v);
                   }}
-                  className="flex-1 bg-white dark:bg-[#1e293b] border border-slate-200 dark:border-slate-700 rounded px-2.5 py-1 text-xs text-slate-900 dark:text-slate-100"
+                  className="flex-1 min-w-[140px] bg-white dark:bg-[#1e293b] border border-slate-200 dark:border-slate-700 rounded px-2.5 py-1 text-xs text-slate-900 dark:text-slate-100"
                 />
+                <span className="text-[11px] font-mono px-1.5 py-0.5 rounded bg-violet-50 dark:bg-violet-500/15 text-violet-700 dark:text-[#a78bfa] border border-violet-200 dark:border-violet-500/30">
+                  {sys.detectedProtocol || 'Sin señal'}
+                </span>
                 <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
-                  {sys.source === 'remote' ? 'Remoto' : 'Local'}
+                  {sys.source === 'remote'
+                    ? `${(sys.transportProtocol || 'https').toUpperCase()}${
+                        sys.remotePort ? `:${sys.remotePort}` : ''
+                      }`
+                    : 'Local'}
                 </span>
                 <button
                   type="button"
@@ -571,6 +740,11 @@ export function DiagnosticModal({ open, systems, onClose }: DiagnosticModalProps
                       />
                       <span className="font-semibold text-slate-900 dark:text-slate-100">
                         {sys.name}
+                      </span>
+                      <span className="font-mono text-[11px] px-1.5 py-0.5 rounded bg-violet-50 dark:bg-violet-500/15 text-violet-700 dark:text-[#a78bfa] border border-violet-200 dark:border-violet-500/30">
+                        {sys.detectedProtocols && sys.detectedProtocols.length > 1
+                          ? sys.detectedProtocols.join(' / ')
+                          : sys.detectedProtocol || 'Sin protocolo'}
                       </span>
                       <span className="text-slate-500 dark:text-slate-400">
                         ({sys.source === 'remote' ? 'Nodo remoto' : 'Carpeta local'})

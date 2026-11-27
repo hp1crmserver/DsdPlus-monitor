@@ -128,6 +128,7 @@ export interface FileStatInfo {
 }
 
 export type SystemSourceType = 'local' | 'remote';
+export type RemoteTransportProtocol = 'https' | 'http' | 'tcp';
 
 export interface DSDSystem {
   id: string;
@@ -135,6 +136,8 @@ export interface DSDSystem {
   color: string;
   source: SystemSourceType;
   location?: string;
+  detectedProtocol?: string | null;
+  detectedProtocols?: string[];
   // Local File System Access API fields
   dirHandle?: FileSystemDirectoryHandle;
   fileCache: Record<string, string>;
@@ -148,6 +151,10 @@ export interface DSDSystem {
   hasObserver?: boolean;
   // Remote fields
   remoteNodeId?: string;
+  transportProtocol?: RemoteTransportProtocol;
+  remoteHost?: string;
+  remotePort?: number;
+  defaultProtocol?: string;
   online?: boolean;
   lastSeenAt?: number | null;
   totalRemoteEvents?: number;
@@ -205,6 +212,11 @@ export interface RemoteNodeInfo {
   color: string;
   location: string;
   defaultProtocol: string;
+  detectedProtocol?: string | null;
+  detectedProtocols?: string[];
+  transportProtocol?: RemoteTransportProtocol;
+  host?: string;
+  port?: number;
   createdAt: number;
   lastSeenAt: number | null;
   totalEvents: number;

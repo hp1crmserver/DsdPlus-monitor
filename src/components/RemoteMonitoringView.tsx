@@ -5,21 +5,30 @@ import {
   Download,
   Globe,
   Plus,
+  Radio,
   Send,
   Terminal,
   Trash2,
 } from 'lucide-react';
-import { SYSTEM_COLOR_PALETTE, type RemoteNodeInfo } from '../types/dsdplus.ts';
+import {
+  SYSTEM_COLOR_PALETTE,
+  type RemoteNodeInfo,
+  type RemoteTransportProtocol,
+} from '../types/dsdplus.ts';
 
 interface RemoteMonitoringViewProps {
   nodes: RemoteNodeInfo[];
   staticMode: boolean;
+  defaultTcpPort?: number;
   recentCreatedToken: { nodeId: string; token: string } | null;
   onCreateNode: (input: {
     name: string;
     location: string;
     defaultProtocol: string;
     color: string;
+    transportProtocol: RemoteTransportProtocol;
+    host: string;
+    port: number;
   }) => Promise<void>;
   onDeleteNode: (nodeId: string) => Promise<void>;
   onSendTestSignal: (
@@ -29,26 +38,88 @@ interface RemoteMonitoringViewProps {
   onNotify: (msg: string, type?: 'success' | 'info' | 'warning' | 'error') => void;
 }
 
+function getInitialTransport(): RemoteTransportProtocol {
+  if (typeof window !== 'undefined' && window.location.protocol === 'http:') {
+    return 'http';
+  }
+  return 'https';
+}
+
+function getInitialHost(): string {
+  if (typeof window !== 'undefined' && window.location.hostname) {
+    return window.location.hostname;
+  }
+  return '127.0.0.1';
+}
+
+function getDefaultPort(proto: RemoteTransportProtocol, tcpPort: number): string {
+  if (proto === 'tcp') return String(tcpPort);
+  if (proto === 'http') {
+    if (
+      typeof window !== 'undefined' &&
+      window.location.protocol === 'http:' &&
+      window.location.port
+    ) {
+      return window.location.port;
+    }
+    return '3000';
+  }
+  if (
+    typeof window !== 'undefined' &&
+    window.location.protocol === 'https:' &&
+    window.location.port
+  ) {
+    return window.location.port;
+  }
+  return '443';
+}
+
+function formatNodeEndpoint(node: RemoteNodeInfo, fallbackHost: string, tcpPort: number): string {
+  const tp = node.transportProtocol || 'https';
+  const host = node.host || fallbackHost;
+  const port =
+    node.port || (tp === 'tcp' ? tcpPort : tp === 'http' ? 3000 : 443);
+  if (tp === 'tcp') {
+    return `tcp://${host}:${port}`;
+  }
+  const omitPort = (tp === 'https' && port === 443) || (tp === 'http' && port === 80);
+  return `${tp}://${host}${omitPort ? '' : `:${port}`}`;
+}
+
 export function RemoteMonitoringView({
   nodes,
   staticMode,
+  defaultTcpPort = 20001,
   recentCreatedToken,
   onCreateNode,
   onDeleteNode,
   onSendTestSignal,
   onNotify,
 }: RemoteMonitoringViewProps) {
+  const initialTransport = getInitialTransport();
   const [name, setName] = useState('');
   const [location, setLocation] = useState('');
-  const [defaultProtocol, setDefaultProtocol] = useState('P25');
+  const [defaultProtocol, setDefaultProtocol] = useState('Auto');
+  const [transportProtocol, setTransportProtocol] =
+    useState<RemoteTransportProtocol>(initialTransport);
+  const [host, setHost] = useState<string>(getInitialHost);
+  const [port, setPort] = useState<string>(() =>
+    getDefaultPort(initialTransport, defaultTcpPort)
+  );
+  const [portTouched, setPortTouched] = useState(false);
   const [color, setColor] = useState(SYSTEM_COLOR_PALETTE[0]);
   const [creating, setCreating] = useState(false);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [scriptLang, setScriptLang] = useState<'powershell' | 'python'>('powershell');
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  const origin =
-    typeof window !== 'undefined' ? window.location.origin : 'https://tu-servidor.app';
+  const fallbackHost = getInitialHost();
+  const parsedPort = Number(port);
+  const portValid =
+    Number.isInteger(parsedPort) && parsedPort >= 1 && parsedPort <= 65535;
+  const hostClean = host.trim();
+  const hostValid =
+    hostClean.length > 0 && /^[a-zA-Z0-9._:\-\[\]]{1,120}$/.test(hostClean);
 
   const activeScriptNode =
     nodes.find((n) => n.id === (selectedNodeId || recentCreatedToken?.nodeId)) ||
@@ -60,9 +131,16 @@ export function RemoteMonitoringView({
       ? recentCreatedToken.token
       : 'PEGAR_TOKEN_DEL_NODO';
 
+  function handleSelectTransport(next: RemoteTransportProtocol) {
+    setTransportProtocol(next);
+    if (!portTouched) {
+      setPort(getDefaultPort(next, defaultTcpPort));
+    }
+  }
+
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
-    if (!name.trim()) return;
+    if (!name.trim() || !hostValid || !portValid) return;
     setCreating(true);
     try {
       await onCreateNode({
@@ -70,18 +148,94 @@ export function RemoteMonitoringView({
         location: location.trim() || 'Estación remota',
         defaultProtocol,
         color,
+        transportProtocol,
+        host: hostClean,
+        port: parsedPort,
       });
       setName('');
       setLocation('');
+      setPortTouched(false);
     } finally {
       setCreating(false);
     }
   }
 
-  function buildPowershellScript(nodeId: string, token: string): string {
-    return `# DSDPlus Remote Feeder (Windows PowerShell)
-$NodeId = "${nodeId}"
-$IngestUrl = "${origin}/api/ingest/$NodeId"
+  function buildPowershellScript(node: RemoteNodeInfo, token: string): string {
+    const tp = node.transportProtocol || 'https';
+    const targetHost = node.host || fallbackHost;
+    const targetPort =
+      node.port || (tp === 'tcp' ? defaultTcpPort : tp === 'http' ? 3000 : 443);
+
+    if (tp === 'tcp') {
+      return `# DSDPlus Remote Feeder TCP (Windows PowerShell)
+$NodeId = "${node.id}"
+$ServerHost = "${targetHost}"
+$ServerPort = ${targetPort}
+$Token = "${token}"
+$DsdFolder = "C:\\DSDPlus" # Ruta donde DSDPlus escribe los archivos .event
+
+Write-Host "Conectando por TCP a $ServerHost:$ServerPort para nodo $NodeId"
+$Offsets = @{}
+$Client = $null
+$Writer = $null
+
+function Ensure-TcpConnection {
+  if ($script:Client -and $script:Client.Connected) { return $true }
+  try {
+    if ($script:Client) { $script:Client.Dispose() }
+    $script:Client = New-Object System.Net.Sockets.TcpClient($ServerHost, $ServerPort)
+    $stream = $script:Client.GetStream()
+    $script:Writer = New-Object System.IO.StreamWriter($stream, [System.Text.Encoding]::UTF8)
+    $script:Writer.AutoFlush = $true
+    $reader = New-Object System.IO.StreamReader($stream, [System.Text.Encoding]::UTF8)
+    $script:Writer.WriteLine("AUTH $NodeId $Token")
+    $ack = $reader.ReadLine()
+    if ($ack -notlike "OK*") { throw "Auth rechazada: $ack" }
+    Write-Host "Autenticado via TCP en $ServerHost:$ServerPort"
+    return $true
+  } catch {
+    Write-Warning "Error conectando TCP: $_"
+    if ($script:Client) { $script:Client.Dispose(); $script:Client = $null }
+    return $false
+  }
+}
+
+while ($true) {
+  $EventFiles = Get-ChildItem -Path $DsdFolder -Filter "*.event" -ErrorAction SilentlyContinue |
+                Where-Object { $_.Name -notmatch "\\.bak$" } |
+                Sort-Object LastWriteTime -Descending | Select-Object -First 1
+
+  foreach ($f in $EventFiles) {
+    if (-not $Offsets.ContainsKey($f.FullName)) { $Offsets[$f.FullName] = $f.Length }
+    if ($f.Length -gt $Offsets[$f.FullName]) {
+      $fs = [System.IO.File]::Open($f.FullName, 'Open', 'Read', 'ReadWrite')
+      $fs.Seek($Offsets[$f.FullName], 'Begin') | Out-Null
+      $sr = New-Object System.IO.StreamReader($fs)
+      $newText = $sr.ReadToEnd()
+      $Offsets[$f.FullName] = $fs.Position
+      $sr.Close(); $fs.Close()
+
+      $lines = @($newText -split "\`r?\`n" | Where-Object { $_.Trim() -ne "" })
+      if ($lines.Count -gt 0 -and (Ensure-TcpConnection)) {
+        $payload = @{ lines = $lines; sourceFile = $f.Name } | ConvertTo-Json -Compress
+        try {
+          $Writer.WriteLine($payload)
+          Write-Host "[$(Get-Date -Format 'HH:mm:ss')] TCP -> $($lines.Count) lineas"
+        } catch {
+          Write-Warning "Error enviando por TCP: $_"
+          if ($Client) { $Client.Dispose(); $Client = $null }
+        }
+      }
+    }
+  }
+  Start-Sleep -Milliseconds 600
+}`;
+    }
+
+    const base = formatNodeEndpoint(node, fallbackHost, defaultTcpPort);
+    return `# DSDPlus Remote Feeder ${tp.toUpperCase()} (Windows PowerShell)
+$NodeId = "${node.id}"
+$IngestUrl = "${base}/api/ingest/$NodeId"
 $Token = "${token}"
 $DsdFolder = "C:\\DSDPlus" # Ruta donde DSDPlus escribe los archivos .event
 
@@ -113,7 +267,7 @@ while ($true) {
         $payload = @{ lines = @($lines); sourceFile = $f.Name } | ConvertTo-Json -Compress
         try {
           Invoke-RestMethod -Uri $IngestUrl -Method Post -Headers $Headers -Body $payload | Out-Null
-          Write-Host "[$(Get-Date -Format 'HH:mm:ss')] Enviadas $($lines.Count) lineas"
+          Write-Host "[$(Get-Date -Format 'HH:mm:ss')] ${tp.toUpperCase()} -> $($lines.Count) lineas"
         } catch {
           Write-Warning "Error enviando datos: $_"
         }
@@ -124,12 +278,74 @@ while ($true) {
 }`;
   }
 
-  function buildPythonScript(nodeId: string, token: string): string {
-    return `# DSDPlus Remote Feeder (Python 3)
+  function buildPythonScript(node: RemoteNodeInfo, token: string): string {
+    const tp = node.transportProtocol || 'https';
+    const targetHost = node.host || fallbackHost;
+    const targetPort =
+      node.port || (tp === 'tcp' ? defaultTcpPort : tp === 'http' ? 3000 : 443);
+
+    if (tp === 'tcp') {
+      return `# DSDPlus Remote Feeder TCP (Python 3)
+import glob, json, os, socket, time
+
+NODE_ID = "${node.id}"
+HOST = "${targetHost}"
+PORT = ${targetPort}
+TOKEN = "${token}"
+DSD_FOLDER = r"C:\\DSDPlus"  # Ajusta la ruta a tu carpeta DSDPlus
+
+sock = None
+offsets = {}
+
+def ensure_conn():
+    global sock
+    if sock is not None:
+        return sock
+    s = socket.create_connection((HOST, PORT), timeout=8)
+    s.sendall(f"AUTH {NODE_ID} {TOKEN}\\n".encode("utf-8"))
+    resp = s.recv(256).decode("utf-8", errors="ignore").strip()
+    if not resp.startswith("OK"):
+        s.close()
+        raise RuntimeError(f"Autenticación TCP rechazada: {resp}")
+    sock = s
+    print(f"Conectado via TCP a {HOST}:{PORT}")
+    return sock
+
+print(f"Observando {DSD_FOLDER} -> tcp://{HOST}:{PORT}")
+
+while True:
+    files = [f for f in glob.glob(os.path.join(DSD_FOLDER, "*.event")) if not f.endswith(".bak")]
+    files.sort(key=os.path.getmtime, reverse=True)
+    for path in files[:1]:
+        size = os.path.getsize(path)
+        if path not in offsets:
+            offsets[path] = size
+        if size > offsets[path]:
+            with open(path, "r", encoding="utf-8", errors="ignore") as fp:
+                fp.seek(offsets[path])
+                chunk = fp.read()
+                offsets[path] = fp.tell()
+            lines = [ln.strip() for ln in chunk.splitlines() if ln.strip()]
+            if lines:
+                payload = json.dumps({"lines": lines, "sourceFile": os.path.basename(path)}) + "\\n"
+                try:
+                    conn = ensure_conn()
+                    conn.sendall(payload.encode("utf-8"))
+                    print(f"TCP -> {len(lines)} líneas de {os.path.basename(path)}")
+                except Exception as exc:
+                    print("Error TCP:", exc)
+                    if sock:
+                        sock.close()
+                        sock = None
+    time.sleep(0.6)`;
+    }
+
+    const base = formatNodeEndpoint(node, fallbackHost, defaultTcpPort);
+    return `# DSDPlus Remote Feeder ${tp.toUpperCase()} (Python 3)
 import glob, json, os, time, urllib.request
 
-NODE_ID = "${nodeId}"
-INGEST_URL = f"${origin}/api/ingest/{NODE_ID}"
+NODE_ID = "${node.id}"
+INGEST_URL = f"${base}/api/ingest/{NODE_ID}"
 TOKEN = "${token}"
 DSD_FOLDER = r"C:\\DSDPlus"  # Ajusta la ruta a tu carpeta DSDPlus
 
@@ -158,7 +374,7 @@ while True:
                 )
                 try:
                     with urllib.request.urlopen(req, timeout=5):
-                        print(f"Enviadas {len(lines)} líneas de {os.path.basename(path)}")
+                        print(f"${tp.toUpperCase()} -> {len(lines)} líneas de {os.path.basename(path)}")
                 except Exception as exc:
                     print("Error:", exc)
     time.sleep(0.75)`;
@@ -191,7 +407,7 @@ while True:
     <div className="space-y-6">
       {staticMode && (
         <div className="rounded-xl bg-amber-50 dark:bg-[#1e293b] border border-amber-300 dark:border-[#fbbf24]/50 p-4 text-xs text-amber-900 dark:text-slate-200 leading-relaxed">
-          Esta instancia está corriendo en modo estático sin servidor Node.js (por ejemplo, GitHub Pages). El monitoreo de carpetas locales de DSDPlus funciona completamente en este navegador; para recibir ingesta remota vía WebSocket/HTTP, ejecuta el servidor incluido con <code className="font-mono font-semibold">npm start</code> o mediante Docker.
+          Esta instancia está corriendo en modo estático sin servidor Node.js (por ejemplo, GitHub Pages). El monitoreo de carpetas locales de DSDPlus funciona completamente en este navegador; para recibir ingesta remota vía TCP, HTTP/HTTPS o WebSocket, ejecuta el servidor incluido con <code className="font-mono font-semibold">npm start</code> o mediante Docker.
         </div>
       )}
 
@@ -205,7 +421,7 @@ while True:
               Registrar nodo remoto DSDPlus
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Recibe telemetría desde receptores SDR ubicados en otras computadoras o sitios
+              Configura la dirección TCP, HTTP o HTTPS con puerto y detección inmediata de protocolo
             </p>
           </div>
 
@@ -224,6 +440,71 @@ while True:
               />
             </div>
 
+            <div>
+              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                Transporte de conexión
+              </label>
+              <div className="grid grid-cols-3 gap-1.5 bg-slate-100 dark:bg-[#0f172a] p-1 rounded-lg border border-slate-200 dark:border-slate-700">
+                {(['https', 'http', 'tcp'] as RemoteTransportProtocol[]).map((tp) => (
+                  <button
+                    key={tp}
+                    type="button"
+                    onClick={() => handleSelectTransport(tp)}
+                    className={`py-1.5 rounded-md text-xs font-mono font-semibold uppercase transition-colors ${
+                      transportProtocol === tp
+                        ? 'bg-sky-600 dark:bg-[#38bdf8] text-white dark:text-[#0f172a]'
+                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    {tp}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                  Dirección IP / Host
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={host}
+                  onChange={(e) => setHost(e.target.value)}
+                  placeholder="Ej. 192.168.1.50"
+                  className={`w-full bg-slate-50 dark:bg-[#0f172a] border rounded-lg px-3 py-2 text-sm font-mono text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none ${
+                    hostValid
+                      ? 'border-slate-200 dark:border-slate-700 focus:border-sky-500 dark:focus:border-[#38bdf8]'
+                      : 'border-red-400 dark:border-[#f87171]'
+                  }`}
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                  Puerto
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={65535}
+                  required
+                  value={port}
+                  onChange={(e) => {
+                    setPortTouched(true);
+                    setPort(e.target.value);
+                  }}
+                  placeholder="20001"
+                  className={`w-full bg-slate-50 dark:bg-[#0f172a] border rounded-lg px-3 py-2 text-sm font-mono tabular-nums text-slate-900 dark:text-slate-100 focus:outline-none ${
+                    portValid
+                      ? 'border-slate-200 dark:border-slate-700 focus:border-sky-500 dark:focus:border-[#38bdf8]'
+                      : 'border-red-400 dark:border-[#f87171]'
+                  }`}
+                />
+              </div>
+            </div>
+
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
@@ -240,18 +521,22 @@ while True:
 
               <div>
                 <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                  Protocolo principal
+                  Protocolo DSDPlus
                 </label>
                 <select
                   value={defaultProtocol}
                   onChange={(e) => setDefaultProtocol(e.target.value)}
                   className="w-full bg-slate-50 dark:bg-[#0f172a] border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-900 dark:text-slate-100"
                 >
+                  <option value="Auto">Detección automática</option>
                   <option value="P25">P25</option>
                   <option value="DMR">DMR</option>
                   <option value="NXDN">NXDN</option>
                   <option value="ProVoice">ProVoice</option>
                   <option value="EDACS">EDACS</option>
+                  <option value="D-Star">D-Star</option>
+                  <option value="YSF">YSF</option>
+                  <option value="TETRA">TETRA</option>
                 </select>
               </div>
             </div>
@@ -281,7 +566,7 @@ while True:
 
           <button
             type="submit"
-            disabled={creating || staticMode}
+            disabled={creating || staticMode || !hostValid || !portValid}
             className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-sky-600 hover:bg-sky-700 dark:bg-[#38bdf8] dark:hover:bg-[#22d3ee] text-white dark:text-[#0f172a] font-semibold text-sm transition-colors disabled:opacity-50"
           >
             <Plus className="w-4 h-4" />
@@ -321,21 +606,29 @@ while True:
                 Nodos remotos activos ({nodes.length})
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Estado de ingesta en tiempo real vía API / WebSocket
+                Ingesta en tiempo real vía TCP (puerto {defaultTcpPort}) o HTTP / HTTPS
               </p>
             </div>
             <Globe className="w-4 h-4 text-cyan-600 dark:text-[#22d3ee]" />
           </div>
 
-          <div className="divide-y divide-slate-100 dark:divide-slate-800 max-h-[440px] overflow-y-auto">
+          <div className="divide-y divide-slate-100 dark:divide-slate-800 max-h-[480px] overflow-y-auto">
             {nodes.length === 0 ? (
               <div className="p-10 text-center text-sm text-slate-500 dark:text-slate-400">
-                Aún no hay nodos remotos registrados. Crea uno para obtener su endpoint y script
-                conector.
+                Aún no hay nodos remotos registrados. Crea uno indicando TCP, HTTP o HTTPS más puerto
+                para obtener su script conector.
               </div>
             ) : (
               nodes.map((node) => {
                 const isOnline = node.lastSeenAt !== null && now - node.lastSeenAt < 60000;
+                const endpoint = formatNodeEndpoint(node, fallbackHost, defaultTcpPort);
+                const protoLabel =
+                  node.detectedProtocols && node.detectedProtocols.length > 1
+                    ? node.detectedProtocols.join(' / ')
+                    : node.detectedProtocol ||
+                      (node.defaultProtocol && node.defaultProtocol !== 'Auto'
+                        ? node.defaultProtocol
+                        : 'Auto (esperando señal)');
                 return (
                   <div
                     key={node.id}
@@ -350,8 +643,12 @@ while True:
                         <span className="font-semibold text-sm text-slate-900 dark:text-slate-100 truncate">
                           {node.name}
                         </span>
+                        <span className="inline-flex items-center gap-1 font-mono text-[11px] font-semibold px-1.5 py-0.5 rounded bg-violet-50 dark:bg-violet-500/15 text-violet-700 dark:text-[#a78bfa] border border-violet-200 dark:border-violet-500/30">
+                          <Radio className="w-3 h-3" />
+                          <span>{protoLabel}</span>
+                        </span>
                         <span className="text-slate-400 dark:text-slate-500 text-xs" aria-hidden="true">·</span>
-                        <span className="text-xs text-slate-500 dark:text-slate-400">
+                        <span className="text-xs text-slate-500 dark:text-slate-400 truncate">
                           {node.location}
                         </span>
                       </div>
@@ -390,7 +687,10 @@ while True:
                       </div>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                      <span className="text-cyan-700 dark:text-[#22d3ee] font-semibold">
+                        {endpoint}
+                      </span>
                       <span>ID: {node.id}</span>
                       <span>Eventos: {node.totalEvents}</span>
                       <span>Token: {node.tokenPreview}</span>
@@ -453,11 +753,14 @@ while True:
               <Terminal className="w-4 h-4 text-sky-600 dark:text-[#38bdf8]" />
               <div>
                 <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                  Agente remoto para {activeScriptNode.name}
+                  Agente remoto {(activeScriptNode.transportProtocol || 'https').toUpperCase()} para{' '}
+                  {activeScriptNode.name}
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Ejecuta este script en la PC Windows donde corre DSDPlus para transmitir los
-                  archivos .event en tiempo real
+                  Destino configurado:{' '}
+                  <span className="font-mono text-sky-700 dark:text-[#38bdf8]">
+                    {formatNodeEndpoint(activeScriptNode, fallbackHost, defaultTcpPort)}
+                  </span>
                 </p>
               </div>
             </div>
@@ -494,8 +797,8 @@ while True:
                   copyText(
                     'script',
                     scriptLang === 'powershell'
-                      ? buildPowershellScript(activeScriptNode.id, tokenForScript)
-                      : buildPythonScript(activeScriptNode.id, tokenForScript)
+                      ? buildPowershellScript(activeScriptNode, tokenForScript)
+                      : buildPythonScript(activeScriptNode, tokenForScript)
                   )
                 }
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-50 dark:bg-[#0f172a] border border-slate-200 dark:border-slate-700 text-xs text-slate-700 dark:text-slate-200 hover:border-sky-500 dark:hover:border-[#38bdf8]"
@@ -512,8 +815,8 @@ while True:
                       ? `dsdplus-feeder-${activeScriptNode.id}.ps1`
                       : `dsdplus-feeder-${activeScriptNode.id}.py`,
                     scriptLang === 'powershell'
-                      ? buildPowershellScript(activeScriptNode.id, tokenForScript)
-                      : buildPythonScript(activeScriptNode.id, tokenForScript)
+                      ? buildPowershellScript(activeScriptNode, tokenForScript)
+                      : buildPythonScript(activeScriptNode, tokenForScript)
                   )
                 }
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 dark:bg-[#38bdf8] dark:hover:bg-[#22d3ee] text-white dark:text-[#0f172a] font-semibold text-xs"
@@ -526,8 +829,8 @@ while True:
 
           <pre className="bg-slate-900 dark:bg-[#0b1220] border border-slate-800 rounded-lg p-4 text-xs font-mono text-slate-100 overflow-x-auto max-h-80 leading-relaxed">
             {scriptLang === 'powershell'
-              ? buildPowershellScript(activeScriptNode.id, tokenForScript)
-              : buildPythonScript(activeScriptNode.id, tokenForScript)}
+              ? buildPowershellScript(activeScriptNode, tokenForScript)
+              : buildPythonScript(activeScriptNode, tokenForScript)}
           </pre>
         </div>
       )}

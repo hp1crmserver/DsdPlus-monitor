@@ -12,10 +12,12 @@ import {
   type KnownFileName,
   type ParsedTransmission,
   type RemoteNodeInfo,
+  type RemoteTransportProtocol,
 } from './types/dsdplus.ts';
 import {
   buildLineFromFields,
   detectProtocolFromContext,
+  detectSystemProtocols,
   enrichTransmission,
   evaluateAlertRule,
   parseByType,
@@ -129,6 +131,15 @@ function createLocalSystem(
   };
 }
 
+function withDetectedProtocols(sys: DSDSystem): DSDSystem {
+  const detected = detectSystemProtocols(sys);
+  return {
+    ...sys,
+    detectedProtocol: detected.primary,
+    detectedProtocols: detected.all,
+  };
+}
+
 function remoteNodeToSystem(node: BootstrapNodePayload): DSDSystem {
   const sys: DSDSystem = {
     id: node.id,
@@ -137,6 +148,12 @@ function remoteNodeToSystem(node: BootstrapNodePayload): DSDSystem {
     source: 'remote',
     location: node.location,
     remoteNodeId: node.id,
+    transportProtocol: node.transportProtocol || 'https',
+    remoteHost: node.host,
+    remotePort: node.port,
+    defaultProtocol: node.defaultProtocol,
+    detectedProtocol: node.detectedProtocol ?? null,
+    detectedProtocols: node.detectedProtocols ?? [],
     online: node.lastSeenAt !== null && Date.now() - node.lastSeenAt < 60000,
     lastSeenAt: node.lastSeenAt,
     totalRemoteEvents: node.totalEvents,
@@ -156,6 +173,10 @@ function remoteNodeToSystem(node: BootstrapNodePayload): DSDSystem {
   if (lastTx) {
     sys.lastLiveRawBySlot[lastTx.slotKey] = lastTx.raw;
   }
+  const detected = detectSystemProtocols(sys);
+  sys.detectedProtocol = detected.primary || node.detectedProtocol || null;
+  sys.detectedProtocols =
+    detected.all.length > 0 ? detected.all : node.detectedProtocols || [];
   return sys;
 }
 
@@ -207,6 +228,7 @@ export default function App() {
   const [wsConnected, setWsConnected] = useState(false);
   const [backendChecked, setBackendChecked] = useState(false);
   const [staticMode, setStaticMode] = useState(false);
+  const [tcpIngestPort, setTcpIngestPort] = useState(20001);
   const [autoRefresh, setAutoRefresh] = useState(true);
   const [refreshIntervalMs, setRefreshIntervalMs] = useState(2000);
   const [soundEnabled, setSoundEnabled] = useState(true);
@@ -345,11 +367,15 @@ export default function App() {
             nodes?: BootstrapNodePayload[];
             alertRules?: AlertRule[];
             alertEvents?: AlertTriggerEvent[];
+            tcpIngestPort?: number;
           };
           backendAvailable = true;
           bootNodes = Array.isArray(bootRes.nodes) ? bootRes.nodes : [];
           bootRules = Array.isArray(bootRes.alertRules) ? bootRes.alertRules : [];
           bootEvents = Array.isArray(bootRes.alertEvents) ? bootRes.alertEvents : [];
+          if (typeof bootRes.tcpIngestPort === 'number') {
+            setTcpIngestPort(bootRes.tcpIngestPort);
+          }
         }
       } catch {
         backendAvailable = false;
@@ -407,7 +433,7 @@ export default function App() {
         await discoverEventFiles(sys);
         pickActiveEventFile(sys);
         await loadAllLocalSystemFiles(sys);
-        restoredLocals.push(sys);
+        restoredLocals.push(withDetectedProtocols(sys));
         if (pref.active !== false) initialActive.add(sys.id);
       }
 
@@ -476,7 +502,16 @@ export default function App() {
             setSystems((prev) =>
               prev.map((s) =>
                 s.id === node.id
-                  ? { ...s, name: node.name, color: node.color, location: node.location }
+                  ? withDetectedProtocols({
+                      ...s,
+                      name: node.name,
+                      color: node.color,
+                      location: node.location,
+                      transportProtocol: node.transportProtocol || s.transportProtocol,
+                      remoteHost: node.host ?? s.remoteHost,
+                      remotePort: node.port ?? s.remotePort,
+                      defaultProtocol: node.defaultProtocol || s.defaultProtocol,
+                    })
                   : s
               )
             );
@@ -504,6 +539,10 @@ export default function App() {
                       totalEvents: msg.totalEvents ?? n.totalEvents,
                       activeFrequency: msg.activeFrequency || n.activeFrequency,
                       sourceFile: msg.sourceFile || n.sourceFile,
+                      detectedProtocol: msg.detectedProtocol ?? n.detectedProtocol,
+                      detectedProtocols: Array.isArray(msg.detectedProtocols)
+                        ? msg.detectedProtocols
+                        : n.detectedProtocols,
                     }
                   : n
               )
@@ -520,7 +559,7 @@ export default function App() {
                   nextRx[t.slotKey] = now;
                   nextLastRaw[t.slotKey] = t.raw;
                 }
-                return {
+                const updated = withDetectedProtocols({
                   ...s,
                   online: true,
                   lastSeenAt: msg.lastSeenAt || now,
@@ -531,7 +570,11 @@ export default function App() {
                   parsedTransmissions: nextTx,
                   lastRxBySlot: nextRx,
                   lastLiveRawBySlot: nextLastRaw,
-                };
+                });
+                if (msg.detectedProtocol && !updated.detectedProtocol) {
+                  updated.detectedProtocol = msg.detectedProtocol;
+                }
+                return updated;
               })
             );
             setLastUpdatedAt(now);
@@ -657,7 +700,7 @@ export default function App() {
       }
 
       if (changedLog || changedConfig) {
-        updatedMap.set(clone.id, clone);
+        updatedMap.set(clone.id, withDetectedProtocols(clone));
         anyUpdated = true;
       }
     }
@@ -678,11 +721,12 @@ export default function App() {
     try {
       const handle = await pickLocalDirectory();
       const finalName = name || handle.name;
-      const sys = createLocalSystem(handle, finalName, color);
-      await refreshFileCache(sys);
-      await discoverEventFiles(sys);
-      pickActiveEventFile(sys);
-      await loadAllLocalSystemFiles(sys);
+      const rawSys = createLocalSystem(handle, finalName, color);
+      await refreshFileCache(rawSys);
+      await discoverEventFiles(rawSys);
+      pickActiveEventFile(rawSys);
+      await loadAllLocalSystemFiles(rawSys);
+      const sys = withDetectedProtocols(rawSys);
 
       const nextSystems = [...systemsRef.current, sys];
       const nextActive = new Set(activeSystemIdsRef.current);
@@ -693,13 +737,18 @@ export default function App() {
       setLastUpdatedAt(Date.now());
       await saveLocalSystemsPrefs(nextSystems, nextActive);
 
+      const protoInfo =
+        sys.detectedProtocols && sys.detectedProtocols.length > 0
+          ? ` · Protocolo: ${sys.detectedProtocols.join(' / ')}`
+          : '';
+
       if (sys.eventFiles.length === 0) {
         notify(
-          `${sys.name} conectado. No se encontró archivo .event (activa Output → Event Log en DSDPlus).`,
+          `${sys.name} conectado${protoInfo}. No se encontró archivo .event (activa Output → Event Log en DSDPlus).`,
           'warning'
         );
       } else {
-        notify(`Carpeta local "${sys.name}" conectada`, 'success');
+        notify(`Carpeta local "${sys.name}" conectada${protoInfo}`, 'success');
       }
     } catch (err) {
       const e = err as Error;
@@ -714,6 +763,9 @@ export default function App() {
     location: string;
     defaultProtocol: string;
     color: string;
+    transportProtocol: RemoteTransportProtocol;
+    host: string;
+    port: number;
   }) {
     if (staticMode) {
       notify('Los nodos remotos requieren ejecutar el servidor Node.js', 'warning');
@@ -743,7 +795,13 @@ export default function App() {
         : [...prev, remoteNodeToSystem(data.node)]
     );
     setActiveSystemIds((prev) => new Set([...prev, data.node.id]));
-    notify(`Nodo remoto "${data.node.name}" creado`, 'success');
+    const protoSuffix = data.node.detectedProtocol
+      ? ` · Protocolo: ${data.node.detectedProtocol}`
+      : '';
+    notify(
+      `Nodo remoto "${data.node.name}" (${input.transportProtocol.toUpperCase()}:${input.port}) creado${protoSuffix}`,
+      'success'
+    );
   }
 
   async function handleDeleteRemoteNode(nodeId: string) {
@@ -838,13 +896,13 @@ export default function App() {
             nextRx[lastTx.slotKey] = now;
             nextLastRaw[lastTx.slotKey] = lastTx.raw;
           }
-          updatedDemoSys = {
+          updatedDemoSys = withDetectedProtocols({
             ...s,
             rawLogLines: nextRaw,
             parsedTransmissions: nextTx,
             lastRxBySlot: nextRx,
             lastLiveRawBySlot: nextLastRaw,
-          };
+          });
           return updatedDemoSys;
         })
       );
@@ -1162,7 +1220,8 @@ export default function App() {
     target.eventMode = mode;
     pickActiveEventFile(target);
     await loadAllLocalSystemFiles(target);
-    const next = systems.map((s) => (s.id === systemId ? { ...target } : s));
+    const updatedTarget = withDetectedProtocols({ ...target });
+    const next = systems.map((s) => (s.id === systemId ? updatedTarget : s));
     setSystems(next);
     await saveLocalSystemsPrefs(next, activeSystemIds);
   }
@@ -1273,6 +1332,7 @@ export default function App() {
             <RemoteMonitoringView
               nodes={remoteNodes}
               staticMode={staticMode}
+              defaultTcpPort={tcpIngestPort}
               recentCreatedToken={recentCreatedToken}
               onCreateNode={handleCreateRemoteNode}
               onDeleteNode={handleDeleteRemoteNode}
@@ -1315,7 +1375,10 @@ export default function App() {
                 await writeFileText(sys, fileName, content);
                 if (KNOWN_FILES.includes(fileName as KnownFileName)) {
                   await loadFileIntoSystem(sys, fileName as KnownFileName);
-                  setSystems((prev) => [...prev]);
+                  const updated = withDetectedProtocols({ ...sys });
+                  setSystems((prev) =>
+                    prev.map((item) => (item.id === sys.id ? updated : item))
+                  );
                 }
                 notify(`${fileName} guardado en ${sys.name}`, 'success');
               }}
@@ -1355,6 +1418,7 @@ export default function App() {
         open={connectOpen}
         staticMode={staticMode}
         defaultColor={SYSTEM_COLOR_PALETTE[systems.length % SYSTEM_COLOR_PALETTE.length]}
+        defaultTcpPort={tcpIngestPort}
         onClose={() => setConnectOpen(false)}
         onConnectLocal={handleConnectLocal}
         onConnectRemote={handleCreateRemoteNode}

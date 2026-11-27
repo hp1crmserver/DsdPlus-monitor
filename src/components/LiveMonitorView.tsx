@@ -365,6 +365,43 @@ export function LiveMonitorView({
         </div>
       )}
 
+      {activeSystems.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2">
+          {activeSystems.map((sys) => {
+            const protos =
+              sys.detectedProtocols && sys.detectedProtocols.length > 0
+                ? sys.detectedProtocols.join(' / ')
+                : sys.detectedProtocol || 'Analizando...';
+            const sourceTag =
+              sys.source === 'remote'
+                ? `${(sys.transportProtocol || 'https').toUpperCase()}${
+                    sys.remotePort ? `:${sys.remotePort}` : ''
+                  }`
+                : 'Local';
+            return (
+              <div
+                key={`proto-chip-${sys.id}`}
+                className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-white dark:bg-[#1e293b] border border-slate-200 dark:border-slate-700/80 text-xs"
+              >
+                <span
+                  className="w-2 h-2 rounded-full shrink-0"
+                  style={{ backgroundColor: sys.color }}
+                />
+                <span className="font-medium text-slate-800 dark:text-slate-200 truncate max-w-[160px]">
+                  {sys.name}
+                </span>
+                <span className="font-mono text-[11px] font-semibold px-1.5 py-0.5 rounded bg-violet-50 dark:bg-violet-500/15 text-violet-700 dark:text-[#a78bfa] border border-violet-200 dark:border-violet-500/30">
+                  {protos}
+                </span>
+                <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                  {sourceTag}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
       {systems.length === 0 ? (
         <div className="rounded-xl bg-white dark:bg-[#1e293b] border border-slate-200 dark:border-slate-700 p-8 text-center">
           <Radio className="w-8 h-8 text-sky-600 dark:text-[#38bdf8] mx-auto mb-3" />
@@ -417,7 +454,7 @@ export function LiveMonitorView({
           {liveCards.map(({ sys, tx }) => {
             const lastRx = sys.lastRxBySlot[tx.slotKey] || 0;
             const receiving = nowMs - lastRx < RX_WINDOW_MS;
-            const protoText = tx.protocol || 'Desconocido';
+            const protoText = tx.protocol || sys.detectedProtocol || 'Desconocido';
             const encText = tx.encrypted
               ? tx.encAlgorithm || 'Cifrado'
               : 'Voz clara';
@@ -447,7 +484,11 @@ export function LiveMonitorView({
                       ) : (
                         <FolderOpen className="w-3.5 h-3.5 text-sky-600 dark:text-[#38bdf8]" />
                       )}
-                      {sys.source === 'remote' ? 'Remoto' : 'Local'}
+                      {sys.source === 'remote'
+                        ? `Remoto (${(sys.transportProtocol || 'https').toUpperCase()}${
+                            sys.remotePort ? `:${sys.remotePort}` : ''
+                          })`
+                        : 'Local'}
                     </span>
                     {tx.slot && (
                       <>

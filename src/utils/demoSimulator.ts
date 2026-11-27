@@ -1,5 +1,5 @@
 import type { DSDFileData, DSDSystem, KnownFileName } from '../types/dsdplus.ts';
-import { parseByType, parseChannelActivity } from './dsdParser.ts';
+import { detectSystemProtocols, parseByType, parseChannelActivity } from './dsdParser.ts';
 
 export const DEMO_SYSTEM_ID = 'demo_dsdplus_sim';
 
@@ -202,7 +202,7 @@ export function createDemoSystem(): DSDSystem {
     lastLiveRawBySlot[lastTx.slotKey] = lastTx.raw;
   }
 
-  return {
+  const demoSys: DSDSystem = {
     id: DEMO_SYSTEM_ID,
     name: 'Demo SDR (Simulador)',
     color: '#22d3ee',
@@ -233,4 +233,8 @@ export function createDemoSystem(): DSDSystem {
     lastRxBySlot,
     lastLiveRawBySlot,
   };
+  const detected = detectSystemProtocols(demoSys);
+  demoSys.detectedProtocol = detected.primary;
+  demoSys.detectedProtocols = detected.all;
+  return demoSys;
 }

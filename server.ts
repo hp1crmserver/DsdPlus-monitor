@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
+import net from 'node:net';
 import path from 'node:path';
 import express from 'express';
 import { createServer as createViteServer } from 'vite';
@@ -15,9 +16,11 @@ import {
   type KnownFileName,
   type ParsedTransmission,
   type RemoteNodeInfo,
+  type RemoteTransportProtocol,
 } from './src/types/dsdplus.ts';
 import {
   detectProtocolFromContext,
+  detectSystemProtocols,
   enrichTransmission,
   evaluateAlertRule,
   parseByType,
@@ -41,6 +44,38 @@ const DATA_DIR = path.resolve(process.cwd(), '.data');
 const STATE_FILE = path.join(DATA_DIR, 'dsdplus-state.json');
 const MAX_NODE_EVENTS = 1500;
 const MAX_ALERT_EVENTS = 250;
+const HTTP_PORT = Number(process.env.PORT) || 3000;
+const TCP_INGEST_PORT = Number(process.env.TCP_INGEST_PORT) || 20001;
+const MAX_TCP_BUFFER_BYTES = 65536;
+
+function sanitizeTransportProtocol(v: unknown): RemoteTransportProtocol {
+  if (v === 'tcp' || v === 'http' || v === 'https') return v;
+  return 'https';
+}
+
+function defaultPortForTransport(proto: RemoteTransportProtocol): number {
+  if (proto === 'tcp') return TCP_INGEST_PORT;
+  if (proto === 'http') return HTTP_PORT;
+  return 443;
+}
+
+function isValidHostInput(host: string): boolean {
+  if (!host) return true;
+  return /^[a-zA-Z0-9._:\-\[\]]{1,120}$/.test(host);
+}
+
+function sanitizeHost(v: unknown): string {
+  if (typeof v !== 'string') return '';
+  const trimmed = v.trim().slice(0, 120);
+  return isValidHostInput(trimmed) ? trimmed : '';
+}
+
+function parseOptionalPort(v: unknown): { valid: boolean; port: number | null } {
+  if (v === undefined || v === null || v === '') return { valid: true, port: null };
+  const n = typeof v === 'number' ? v : Number(String(v).trim());
+  if (!Number.isInteger(n) || n < 1 || n > 65535) return { valid: false, port: null };
+  return { valid: true, port: n };
+}
 
 function hashToken(token: string): string {
   return crypto.createHash('sha256').update(token).digest('hex');
@@ -102,13 +137,33 @@ function scheduleSave(state: PersistedState): void {
   }, 400);
 }
 
+function getNodeDetectedProtocols(n: StoredNode) {
+  return detectSystemProtocols({
+    rawLogLines: n.rawLogLines,
+    parsedTransmissions: n.parsedTransmissions,
+    activeEventFile: n.sourceFile || null,
+    eventFiles: [],
+    files: n.files,
+    defaultProtocol: n.defaultProtocol,
+  });
+}
+
 function sanitizeNode(n: StoredNode) {
+  const transportProtocol = sanitizeTransportProtocol(n.transportProtocol);
+  const portCheck = parseOptionalPort(n.port);
+  const port = portCheck.port ?? defaultPortForTransport(transportProtocol);
+  const detected = getNodeDetectedProtocols(n);
   return {
     id: n.id,
     name: n.name,
     color: n.color,
     location: n.location,
     defaultProtocol: n.defaultProtocol,
+    detectedProtocol: detected.primary,
+    detectedProtocols: detected.all,
+    transportProtocol,
+    host: sanitizeHost(n.host),
+    port,
     createdAt: n.createdAt,
     lastSeenAt: n.lastSeenAt,
     totalEvents: n.totalEvents,
@@ -158,6 +213,7 @@ async function startServer() {
       nodes: serverState.nodes.map(sanitizeNode),
       alertRules: serverState.alertRules,
       alertEvents: serverState.alertEvents,
+      tcpIngestPort: TCP_INGEST_PORT,
     });
   });
 
@@ -172,22 +228,41 @@ async function startServer() {
       color?: unknown;
       location?: unknown;
       defaultProtocol?: unknown;
+      transportProtocol?: unknown;
+      host?: unknown;
+      port?: unknown;
     };
     const name = typeof body.name === 'string' ? body.name.trim().slice(0, 60) : '';
     if (!name) {
       res.status(400).json({ error: 'El nombre del nodo es obligatorio.' });
       return;
     }
+    const rawHost = typeof body.host === 'string' ? body.host.trim() : '';
+    if (rawHost && !isValidHostInput(rawHost)) {
+      res.status(400).json({ error: 'Dirección IP o host inválida.' });
+      return;
+    }
+    const portParsed = parseOptionalPort(body.port);
+    if (!portParsed.valid) {
+      res.status(400).json({ error: 'Puerto inválido (debe estar entre 1 y 65535).' });
+      return;
+    }
+
     const color =
       typeof body.color === 'string' && /^#[0-9A-Fa-f]{6}$/.test(body.color)
         ? body.color
         : '#38bdf8';
     const location =
-      typeof body.location === 'string' ? body.location.trim().slice(0, 80) : 'Remoto';
+      typeof body.location === 'string' && body.location.trim()
+        ? body.location.trim().slice(0, 80)
+        : 'Remoto';
     const defaultProtocol =
-      typeof body.defaultProtocol === 'string'
+      typeof body.defaultProtocol === 'string' && body.defaultProtocol.trim()
         ? body.defaultProtocol.trim().slice(0, 20)
-        : 'P25';
+        : 'Auto';
+    const transportProtocol = sanitizeTransportProtocol(body.transportProtocol);
+    const port = portParsed.port ?? defaultPortForTransport(transportProtocol);
+    const host = sanitizeHost(rawHost);
 
     const ingestToken = crypto.randomBytes(24).toString('hex');
     const node: StoredNode = {
@@ -196,6 +271,11 @@ async function startServer() {
       color,
       location,
       defaultProtocol,
+      detectedProtocol: defaultProtocol !== 'Auto' ? defaultProtocol : null,
+      detectedProtocols: defaultProtocol !== 'Auto' ? [defaultProtocol] : [],
+      transportProtocol,
+      host,
+      port,
       createdAt: Date.now(),
       lastSeenAt: null,
       totalEvents: 0,
@@ -222,7 +302,15 @@ async function startServer() {
       res.status(404).json({ error: 'Nodo no encontrado.' });
       return;
     }
-    const body = req.body as { name?: unknown; color?: unknown; location?: unknown };
+    const body = req.body as {
+      name?: unknown;
+      color?: unknown;
+      location?: unknown;
+      defaultProtocol?: unknown;
+      transportProtocol?: unknown;
+      host?: unknown;
+      port?: unknown;
+    };
     if (typeof body.name === 'string' && body.name.trim()) {
       node.name = body.name.trim().slice(0, 60);
     }
@@ -231,6 +319,30 @@ async function startServer() {
     }
     if (typeof body.location === 'string') {
       node.location = body.location.trim().slice(0, 80);
+    }
+    if (typeof body.defaultProtocol === 'string' && body.defaultProtocol.trim()) {
+      node.defaultProtocol = body.defaultProtocol.trim().slice(0, 20);
+    }
+    if (body.transportProtocol !== undefined) {
+      node.transportProtocol = sanitizeTransportProtocol(body.transportProtocol);
+    }
+    if (typeof body.host === 'string') {
+      const rawHost = body.host.trim();
+      if (rawHost && !isValidHostInput(rawHost)) {
+        res.status(400).json({ error: 'Dirección IP o host inválida.' });
+        return;
+      }
+      node.host = sanitizeHost(rawHost);
+    }
+    if (body.port !== undefined) {
+      const portParsed = parseOptionalPort(body.port);
+      if (!portParsed.valid) {
+        res.status(400).json({ error: 'Puerto inválido (debe estar entre 1 y 65535).' });
+        return;
+      }
+      node.port =
+        portParsed.port ??
+        defaultPortForTransport(sanitizeTransportProtocol(node.transportProtocol));
     }
     scheduleSave(serverState);
     const sanitized = sanitizeNode(node);
@@ -289,16 +401,20 @@ async function startServer() {
         node.rawLogLines.splice(0, node.rawLogLines.length - MAX_NODE_EVENTS);
       }
 
+      const fallbackProto =
+        node.defaultProtocol && node.defaultProtocol !== 'Auto'
+          ? node.defaultProtocol
+          : null;
       const parsed = parseChannelActivity(line, node.rawLogLines.length - 1);
       if (!parsed.frequency && frequency) parsed.frequency = frequency;
       if (!parsed.protocol) {
         parsed.protocol =
-          detectProtocolFromContext(node.rawLogLines, sourceFile) || node.defaultProtocol;
+          detectProtocolFromContext(node.rawLogLines, sourceFile) || fallbackProto;
       }
       if (!parsed.timestampMs) {
         parsed.timestampMs = Date.now();
       }
-      const enriched = enrichTransmission(parsed, node.files, node.defaultProtocol);
+      const enriched = enrichTransmission(parsed, node.files, fallbackProto);
       node.parsedTransmissions.push(enriched);
       if (node.parsedTransmissions.length > MAX_NODE_EVENTS) {
         node.parsedTransmissions.splice(
@@ -343,6 +459,9 @@ async function startServer() {
     node.lastSeenAt = Date.now();
     if (sourceFile) node.sourceFile = sourceFile;
     if (frequency) node.activeFrequency = frequency;
+    const detected = getNodeDetectedProtocols(node);
+    node.detectedProtocol = detected.primary;
+    node.detectedProtocols = detected.all;
     scheduleSave(serverState);
 
     broadcast({
@@ -352,6 +471,8 @@ async function startServer() {
       totalEvents: node.totalEvents,
       activeFrequency: node.activeFrequency,
       sourceFile: node.sourceFile,
+      detectedProtocol: detected.primary,
+      detectedProtocols: detected.all,
       rawLines: cleanLines,
       transmissions: addedTransmissions,
       files: databaseSnapshot ? node.files : undefined,
@@ -607,9 +728,138 @@ async function startServer() {
     });
   }
 
-  const port = Number(process.env.PORT) || 3000;
-  httpServer.listen(port, '0.0.0.0', () => {
-    console.log(`DSDPlus Monitor server listening on http://0.0.0.0:${port}`);
+  httpServer.listen(HTTP_PORT, '0.0.0.0', () => {
+    console.log(`DSDPlus Monitor server listening on http://0.0.0.0:${HTTP_PORT}`);
+  });
+
+  // ── Authenticated TCP Line-Ingest Server for Remote DSDPlus Feeders ──
+  const tcpServer = net.createServer((socket) => {
+    socket.setEncoding('utf8');
+    let authenticatedNodeId: string | null = null;
+    let buffer = '';
+
+    const safeWrite = (msg: string) => {
+      if (!socket.destroyed && socket.writable) {
+        socket.write(msg);
+      }
+    };
+
+    socket.on('data', (chunk: string) => {
+      buffer += chunk;
+      if (buffer.length > MAX_TCP_BUFFER_BYTES) {
+        safeWrite('ERR BUFFER_LIMIT\n');
+        socket.destroy();
+        return;
+      }
+
+      let newlineIdx = buffer.indexOf('\n');
+      while (newlineIdx !== -1) {
+        const line = buffer.slice(0, newlineIdx).replace(/\r$/, '').trim();
+        buffer = buffer.slice(newlineIdx + 1);
+        newlineIdx = buffer.indexOf('\n');
+
+        if (!line) continue;
+
+        if (!authenticatedNodeId) {
+          let reqNodeId = '';
+          let reqToken = '';
+          if (line.startsWith('{')) {
+            try {
+              const obj = JSON.parse(line) as { nodeId?: unknown; token?: unknown };
+              reqNodeId = typeof obj.nodeId === 'string' ? obj.nodeId.trim() : '';
+              reqToken = typeof obj.token === 'string' ? obj.token.trim() : '';
+            } catch {
+              safeWrite('ERR BAD_AUTH_JSON\n');
+              socket.end();
+              return;
+            }
+          } else {
+            const parts = line.split(/\s+/);
+            if (parts[0]?.toUpperCase() === 'AUTH' && parts.length >= 3) {
+              reqNodeId = parts[1].trim();
+              reqToken = parts[2].trim();
+            }
+          }
+
+          const targetNode = serverState.nodes.find((n) => n.id === reqNodeId);
+          if (
+            !targetNode ||
+            !reqToken ||
+            !safeTokenCompare(hashToken(reqToken), targetNode.tokenHash)
+          ) {
+            safeWrite('ERR UNAUTHORIZED\n');
+            socket.end();
+            return;
+          }
+
+          authenticatedNodeId = targetNode.id;
+          safeWrite('OK AUTH\n');
+          continue;
+        }
+
+        const targetNode = serverState.nodes.find((n) => n.id === authenticatedNodeId);
+        if (!targetNode) {
+          safeWrite('ERR NODE_NOT_FOUND\n');
+          socket.end();
+          return;
+        }
+
+        if (line.startsWith('{')) {
+          try {
+            const obj = JSON.parse(line) as {
+              lines?: unknown;
+              line?: unknown;
+              sourceFile?: unknown;
+              frequency?: unknown;
+              databaseSnapshot?: Partial<Record<KnownFileName, string>>;
+            };
+            const payloadLines: string[] = Array.isArray(obj.lines)
+              ? obj.lines.map(String)
+              : typeof obj.line === 'string'
+              ? [obj.line]
+              : [];
+            const src =
+              typeof obj.sourceFile === 'string'
+                ? obj.sourceFile.slice(0, 120)
+                : targetNode.sourceFile || 'tcp-stream.event';
+            const freq =
+              typeof obj.frequency === 'string' ? obj.frequency.slice(0, 32) : undefined;
+            const res = processIngestedLines(
+              targetNode,
+              payloadLines,
+              src,
+              freq,
+              obj.databaseSnapshot
+            );
+            safeWrite(`OK ${res.accepted}\n`);
+          } catch {
+            safeWrite('ERR INVALID_JSON\n');
+          }
+        } else {
+          const res = processIngestedLines(
+            targetNode,
+            [line],
+            targetNode.sourceFile || 'tcp-stream.event'
+          );
+          safeWrite(`OK ${res.accepted}\n`);
+        }
+      }
+    });
+
+    socket.on('error', () => {
+      // Ignore client disconnect errors
+    });
+  });
+
+  tcpServer.on('error', (err) => {
+    console.warn(
+      `TCP ingest listener unavailable on port ${TCP_INGEST_PORT}:`,
+      (err as Error).message
+    );
+  });
+
+  tcpServer.listen(TCP_INGEST_PORT, '0.0.0.0', () => {
+    console.log(`DSDPlus TCP ingest listening on tcp://0.0.0.0:${TCP_INGEST_PORT}`);
   });
 }
 

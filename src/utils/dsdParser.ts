@@ -141,11 +141,13 @@ export function detectProtocolFromLine(line: string): string | null {
   if (/\b(?:DCC|CC|Color_?Code|Color\s+Code)[=:\s]+\d+/i.test(line)) return 'DMR';
   if (/\bRAN[=:\s]+\d+/i.test(line)) return 'NXDN';
   if (/\bP25\b|Phase\s*[12]|TDMA/i.test(line)) return 'P25';
-  if (/\bDMR\b|MotoTRBO/i.test(line)) return 'DMR';
-  if (/\bNXDN\b/i.test(line)) return 'NXDN';
+  if (/\bDMR\b|MotoTRBO|Cap\+|Con\+|TIII\b|Capacity\s*Plus|Connect\s*Plus/i.test(line)) return 'DMR';
+  if (/\bNXDN\b|NEXEDGE|IDAS\b/i.test(line)) return 'NXDN';
   if (/\bProVoice\b/i.test(line)) return 'ProVoice';
   if (/\bEDACS\b/i.test(line)) return 'EDACS';
   if (/\bD-?Star\b/i.test(line)) return 'D-Star';
+  if (/\b(?:YSF|Fusion|C4FM)\b/i.test(line)) return 'YSF';
+  if (/\bTETRA\b/i.test(line)) return 'TETRA';
   return null;
 }
 
@@ -153,10 +155,12 @@ export function detectProtocolFromFilename(fname: string | null | undefined): st
   if (!fname) return null;
   const fn = fname.toLowerCase();
   if (/p25/.test(fn)) return 'P25';
-  if (/\.cc\.event/.test(fn) || /dmr/.test(fn)) return 'DMR';
-  if (/nxdn/.test(fn)) return 'NXDN';
+  if (/\.cc\.event/.test(fn) || /dmr|mototrbo|cap\+|con\+/.test(fn)) return 'DMR';
+  if (/nxdn|nexedge|idas/.test(fn)) return 'NXDN';
   if (/prov/.test(fn)) return 'ProVoice';
   if (/edacs/.test(fn)) return 'EDACS';
+  if (/dstar|d-star/.test(fn)) return 'D-Star';
+  if (/ysf|fusion/.test(fn)) return 'YSF';
   return null;
 }
 
@@ -168,6 +172,96 @@ export function detectProtocolFromContext(lines: string[], activeEventFile?: str
     if (p) return p;
   }
   return detectProtocolFromFilename(activeEventFile);
+}
+
+export function detectSystemProtocols(
+  sys: Pick<DSDSystem, 'rawLogLines' | 'parsedTransmissions' | 'activeEventFile' | 'eventFiles' | 'files'> & {
+    defaultProtocol?: string | null;
+  }
+): { primary: string | null; all: string[] } {
+  const counts = new Map<string, number>();
+  let latestProtocol: string | null = null;
+
+  const add = (proto: string | null | undefined, weight = 1, isLatest = false) => {
+    if (!proto) return;
+    const norm = proto.trim();
+    if (!norm || norm.toLowerCase() === 'auto') return;
+    counts.set(norm, (counts.get(norm) || 0) + weight);
+    if (isLatest && !latestProtocol) latestProtocol = norm;
+  };
+
+  // 1. Live / recent parsed transmissions (newest has priority)
+  const txs = sys.parsedTransmissions || [];
+  for (let i = txs.length - 1; i >= Math.max(0, txs.length - 120); i--) {
+    const p = txs[i]?.protocol || detectProtocolFromLine(txs[i]?.raw || '');
+    if (p) add(p, 3, true);
+  }
+
+  // 2. Raw .event lines
+  const lines = sys.rawLogLines || [];
+  for (let i = lines.length - 1; i >= Math.max(0, lines.length - 200); i--) {
+    const p = detectProtocolFromLine(lines[i]);
+    if (p) add(p, 2, true);
+  }
+
+  // 3. Active and discovered .event filenames
+  add(detectProtocolFromFilename(sys.activeEventFile), 4, !latestProtocol);
+  for (const ef of sys.eventFiles || []) {
+    add(detectProtocolFromFilename(ef.name), 2, false);
+  }
+
+  // 4. DSDPlus.siteLoader
+  const siteFile = sys.files?.['DSDPlus.siteLoader'];
+  if (siteFile) {
+    for (const entry of siteFile.parsed) {
+      if (entry.isComment) continue;
+      const se = entry as SiteEntry;
+      add(detectProtocolFromLine(se.protocol || '') || detectProtocolFromLine(se.raw), 4, false);
+    }
+  }
+
+  // 5. DSDPlus.networks
+  const netFile = sys.files?.['DSDPlus.networks'];
+  if (netFile) {
+    for (const entry of netFile.parsed) {
+      if (entry.isComment) continue;
+      const ne = entry as SimpleEntry;
+      add(
+        detectProtocolFromLine(`${ne.id || ''} ${ne.alias || ''} ${ne.raw}`),
+        4,
+        false
+      );
+    }
+  }
+
+  // 6. DSDPlus.P25data presence indicates P25
+  const p25File = sys.files?.['DSDPlus.P25data'];
+  if (p25File && p25File.parsed.some((e) => !e.isComment)) {
+    add('P25', 3, false);
+  }
+
+  // 7. DSDPlus.frequencies hints
+  const freqFile = sys.files?.['DSDPlus.frequencies'];
+  if (freqFile) {
+    for (const entry of freqFile.parsed) {
+      if (entry.isComment) continue;
+      add(detectProtocolFromLine(entry.raw), 2, false);
+    }
+  }
+
+  // 8. Remote node configured fallback protocol
+  if (sys.defaultProtocol && sys.defaultProtocol !== 'Auto') {
+    add(sys.defaultProtocol, 1, false);
+  }
+
+  const all = Array.from(counts.entries())
+    .sort((a, b) => b[1] - a[1])
+    .map(([name]) => name);
+
+  return {
+    primary: latestProtocol || all[0] || null,
+    all,
+  };
 }
 
 function extractNumber(text: string, fieldNames: string[]): string | null {

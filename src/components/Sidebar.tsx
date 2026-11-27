@@ -137,6 +137,10 @@ export function Sidebar({
           <div className="space-y-1.5">
             {systems.map((sys) => {
               const active = activeSystemIds.has(sys.id);
+              const protoLabel =
+                sys.detectedProtocols && sys.detectedProtocols.length > 1
+                  ? `${sys.detectedProtocols[0]}+`
+                  : sys.detectedProtocol || '—';
               return (
                 <button
                   key={sys.id}
@@ -147,6 +151,11 @@ export function Sidebar({
                       ? 'bg-slate-50 dark:bg-[#1e293b] border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100'
                       : 'bg-transparent border-slate-200/70 dark:border-slate-800/70 text-slate-400 dark:text-slate-500 opacity-65 hover:opacity-90'
                   }`}
+                  title={
+                    sys.detectedProtocols && sys.detectedProtocols.length > 0
+                      ? `Protocolo detectado: ${sys.detectedProtocols.join(', ')}`
+                      : 'Sin protocolo detectado aún'
+                  }
                 >
                   <span className="flex items-center gap-2 min-w-0">
                     <span
@@ -156,6 +165,9 @@ export function Sidebar({
                     <span className="truncate font-medium">{sys.name}</span>
                   </span>
                   <span className="flex items-center gap-1.5 text-slate-400 shrink-0 ml-2">
+                    <span className="font-mono text-[10px] font-semibold px-1.5 py-0.5 rounded bg-violet-50 dark:bg-violet-500/15 text-violet-700 dark:text-[#a78bfa] border border-violet-200 dark:border-violet-500/30">
+                      {protoLabel}
+                    </span>
                     {sys.source === 'remote' ? (
                       <Globe className="w-3.5 h-3.5 text-cyan-600 dark:text-[#22d3ee]" />
                     ) : (
