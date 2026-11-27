@@ -29,15 +29,38 @@ export default defineConfig(() => {
         },
       },
       {
-        name: 'github-pages-404-fallback',
+        name: 'strip-dev-github-redirect',
+        apply: 'build',
+        transformIndexHtml(html: string): string {
+          return html.replace(
+            /\s*<!-- dev-only-github-redirect -->[\s\S]*?<!-- \/dev-only-github-redirect -->/g,
+            ''
+          );
+        },
+      },
+      {
+        name: 'github-pages-docs-and-404',
         apply: 'build',
         closeBundle(error?: Error): void {
           if (error) return;
           const distDir = path.resolve(__dirname, 'dist');
+          const docsDir = path.resolve(__dirname, 'docs');
           const indexHtml = path.join(distDir, 'index.html');
           const notFoundHtml = path.join(distDir, '404.html');
           if (fs.existsSync(indexHtml)) {
             fs.copyFileSync(indexHtml, notFoundHtml);
+          }
+          if (fs.existsSync(distDir)) {
+            fs.rmSync(docsDir, {recursive: true, force: true});
+            fs.cpSync(distDir, docsDir, {recursive: true, force: true});
+            const docsAistudio = path.join(docsDir, 'assets', 'aistudio');
+            if (fs.existsSync(docsAistudio)) {
+              fs.rmSync(docsAistudio, {recursive: true, force: true});
+            }
+            const nojekyll = path.join(docsDir, '.nojekyll');
+            if (!fs.existsSync(nojekyll)) {
+              fs.writeFileSync(nojekyll, '', 'utf-8');
+            }
           }
         },
       },

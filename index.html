@@ -26,10 +26,29 @@
         }
       })();
     </script>
+    <!-- dev-only-github-redirect -->
+    <script>
+      (function () {
+        window.__dsdRedirectToDocs = function () {
+          var p = window.location.pathname;
+          if (/\/docs(\/|$)/.test(p)) return;
+          var base = p.endsWith('/') ? p : p + '/';
+          window.location.replace(base + 'docs/' + window.location.search + window.location.hash);
+        };
+        if (/\.github\.io$/i.test(window.location.hostname)) {
+          window.__dsdRedirectToDocs();
+        }
+      })();
+    </script>
+    <!-- /dev-only-github-redirect -->
   </head>
   <body class="bg-slate-50 dark:bg-[#0f172a] text-slate-900 dark:text-[#e2e8f0] antialiased transition-colors">
     <div id="root"></div>
-    <script type="module" src="/src/main.tsx"></script>
+    <script
+      type="module"
+      src="/src/main.tsx"
+      onerror="if(window.__dsdRedirectToDocs){fetch('./docs/index.html',{method:'HEAD'}).then(function(r){if(r.ok)window.__dsdRedirectToDocs();}).catch(function(){});}"
+    ></script>
   </body>
 </html>
 

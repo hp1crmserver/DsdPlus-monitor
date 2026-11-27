@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>DSDPlus Monitor Remoto v2.0</title>
+    <meta name="description" content="Monitor en tiempo real de actividad DSDPlus, tráfico de frecuencias, gráficos de ocupación, alertas configurables y nodos remotos." />
+    <meta property="og:title" content="DSDPlus Monitor Remoto v2.0" />
+    <meta property="og:description" content="Monitor en tiempo real de actividad DSDPlus, tráfico de frecuencias, gráficos de ocupación, alertas configurables y nodos remotos." />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <link rel="apple-touch-icon" href="./favicon.svg" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <script>
+      (function () {
+        try {
+          var t = localStorage.getItem('dsdplus-theme') || 'system';
+          var dark = t === 'dark' || (t === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+          if (dark) document.documentElement.classList.add('dark');
+          else document.documentElement.classList.remove('dark');
+        } catch (e) {
+          document.documentElement.classList.add('dark');
+        }
+      })();
+    </script>
+    <script type="module" crossorigin src="./assets/index-CSBipUrP.js"></script>
+    <link rel="modulepreload" crossorigin href="./assets/rolldown-runtime-DN1TCW_I.js">
+    <link rel="modulepreload" crossorigin href="./assets/icons-Bo1Gc2MU.js">
+    <link rel="modulepreload" crossorigin href="./assets/react-vendor-BJuRev_c.js">
+    <link rel="modulepreload" crossorigin href="./assets/charts-B7RproRJ.js">
+    <link rel="stylesheet" crossorigin href="./assets/index-BqkUrkqS.css">
+  </head>
+  <body class="bg-slate-50 dark:bg-[#0f172a] text-slate-900 dark:text-[#e2e8f0] antialiased transition-colors">
+    <div id="root"></div>
+  </body>
+</html>
+
