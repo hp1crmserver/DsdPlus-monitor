@@ -40,7 +40,78 @@ docker run -p 3000:3000 -v dsdplus_data:/app/.data dsdplus-monitor
 
 ## Despliegue en GitHub
 
-El repositorio incluye dos flujos en `.github/workflows/`:
+Para evitar errores de permisos OAuth (`workflow scope`) al subir el proyecto desde el panel de GitHub, el repositorio no incluye archivos pre-creados en `.github/workflows/`.
 
-1. **`ci.yml`**: Verifica tipos (`npm run lint`) y compilación (`npm run build`) en cada `push` o `pull_request`.
-2. **`pages.yml`**: Compila `dist/` y lo publica en **GitHub Pages** (para habilitarlo: **Settings → Pages → Source: GitHub Actions**). En GitHub Pages la app detecta automáticamente el modo estático sin servidor y mantiene operativas las carpetas locales de DSDPlus, gráficos de ocupación, base de datos y alertas locales.
+Una vez subido el repositorio a GitHub, si deseas activar **GitHub Actions** o **GitHub Pages**, crea los archivos directamente desde la interfaz web de GitHub (**Add file → Create new file**):
+
+### 1. `.github/workflows/ci.yml` (Verificación de tipos y compilación)
+
+```yaml
+name: CI Build & Typecheck
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install
+      - run: npm run lint
+      - run: npm run build
+```
+
+### 2. `.github/workflows/pages.yml` (Publicación en GitHub Pages)
+
+Habilita **Settings → Pages → Source: GitHub Actions** y crea este archivo:
+
+```yaml
+name: Deploy to GitHub Pages
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install
+      - run: npm run build
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
+```
+
+En GitHub Pages la app detecta automáticamente el modo estático sin servidor y mantiene operativas las carpetas locales de DSDPlus, gráficos de ocupación, base de datos y alertas locales.
