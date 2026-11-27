@@ -40,11 +40,11 @@ docker run -p 3000:3000 -v dsdplus_data:/app/.data dsdplus-monitor
 
 ## Despliegue en GitHub
 
-El repositorio incluye la versión compilada lista para producción en la carpeta `docs/` (generada automáticamente junto con `dist/` en cada `npm run build`), por lo que puedes activar **GitHub Pages** de inmediato sin configurar flujos externos:
+El repositorio incluye `.nojekyll` en la raíz y la versión compilada lista para producción en la carpeta `docs/` (generada automáticamente junto con `dist/` en cada `npm run build`), por lo que puedes activar **GitHub Pages** de inmediato sin configurar flujos externos:
 
 1. Ve a **Settings → Pages → Source: Deploy from a branch**.
-2. Selecciona la rama **`main`** y la carpeta **`/docs`** (o **`/ (root)`**, que redirige automáticamente a `/docs/`).
-3. Guarda y abre el enlace publicado por GitHub Pages.
+2. Selecciona la rama **`main`** y la carpeta **`/docs`** (recomendado) o **`/ (root)`** (que redirige automáticamente a `/docs/`).
+3. Guarda y abre el enlace publicado por GitHub Pages (`https://tu-usuario.github.io/tu-repositorio/`).
 
 Para evitar errores de permisos OAuth (`workflow scope`) al subir el proyecto desde el panel de GitHub, el repositorio no incluye archivos pre-creados en `.github/workflows/`. Si además deseas activar **GitHub Actions** manualmente desde la web de GitHub (**Add file → Create new file**), usa estas plantillas:
 

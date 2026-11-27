@@ -30,7 +30,7 @@
     <script>
       (function () {
         window.__dsdRedirectToDocs = function () {
-          var p = window.location.pathname;
+          var p = window.location.pathname.replace(/\/index\.html$/i, '/');
           if (/\/docs(\/|$)/.test(p)) return;
           var base = p.endsWith('/') ? p : p + '/';
           window.location.replace(base + 'docs/' + window.location.search + window.location.hash);
@@ -47,8 +47,13 @@
     <script
       type="module"
       src="/src/main.tsx"
-      onerror="if(window.__dsdRedirectToDocs){fetch('./docs/index.html',{method:'HEAD'}).then(function(r){if(r.ok)window.__dsdRedirectToDocs();}).catch(function(){});}"
+      onerror="if(window.__dsdRedirectToDocs){window.__dsdRedirectToDocs();}"
     ></script>
+    <noscript>
+      <div style="padding:2rem;font-family:sans-serif;text-align:center">
+        Necesitas habilitar JavaScript para ejecutar DSDPlus Monitor Remoto v2.0.
+      </div>
+    </noscript>
   </body>
 </html>
 

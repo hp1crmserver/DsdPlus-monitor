@@ -65,22 +65,6 @@ export default defineConfig(() => {
         },
       },
     ],
-    build: {
-      rollupOptions: {
-        output: {
-          manualChunks(id) {
-            if (id.includes('node_modules/chart.js')) return 'charts';
-            if (id.includes('node_modules/lucide-react')) return 'icons';
-            if (
-              id.includes('node_modules/react/') ||
-              id.includes('node_modules/react-dom/')
-            ) {
-              return 'react-vendor';
-            }
-          },
-        },
-      },
-    },
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),
